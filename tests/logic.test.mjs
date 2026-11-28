@@ -42,8 +42,16 @@ const ctx = vm.createContext({ console, Date, Math, JSON, Number, String, Object
 const load = names => names.forEach(n => vm.runInContext(extract(n), ctx, { filename: n }));
 const run = code => vm.runInContext(code, ctx);
 
-load(['pmWeek', 'planWeekNo', 'pmBatchTotal', 'pmNorm', 'pmBase', 'pmCode', 'pmN', 'pmCookMapOf', 'histNorm', 'BOX_MON',
-  'boxExpireKey', 'boxToStored', 'reportBoxCode', 'boxParse', 'pmKeyOf', 'pmCookedBatches', 'pmPlanCalc']);
+// stub lingkungan browser yang dibaca fungsi-fungsi yang diuji
+run(`var navigator = { onLine: true }; var __ls = {};
+     var localStorage = { getItem: k => (k in __ls ? __ls[k] : null), setItem: (k, v) => { __ls[k] = String(v); }, removeItem: k => { delete __ls[k]; } };
+     var __calls = [], __files = {};
+     var driveFetch = async url => { const id = url.split('/files/')[1].split('?')[0]; __calls.push(id);
+       if(id === 'net') throw new TypeError('Failed to fetch');
+       return { json: async () => { if(id === 'broken') throw new SyntaxError('bad json'); return __files[id]; } }; };`);
+load(['pmWeek', 'pmWeekYear', 'pmWeekDates', 'isoDateStr', 'planWeekNo', 'planParseSheetId', 'pmBatchTotal', 'pmNorm', 'pmBase', 'pmCode', 'pmN', 'pmBFmt',
+  'pmCookMapOf', 'histNorm', 'BOX_MON', 'boxExpireKey', 'boxToStored', 'reportBoxCode', 'boxParse', 'pmKeyOf', 'pmCookedBatches', 'pmPlanCalc',
+  'pmPlanIssues', 'isNetErr', 'pmErrWhy', 'DJ', 'djStore', 'djPersist', 'djFresh', 'djRead']);
 // stub data aplikasi yang dibaca fungsi-fungsi di atas
 run(`var PM = { d: { tgl: '2026-11-25', shift: 'Shift 1', grp: 'A', wk: '' }, procs: [], plan: [] };
      var PMLOG = {}; var pmWC = { wk: 0, at: 0, files: {} };
@@ -139,4 +147,88 @@ test('boxExpireKey: nama bulan Indonesia/Inggris disamakan', () => {
 test('boxParse: format tidak standar -> lot kosong; kode kosong -> null', () => {
   assert.equal(run(`boxParse('ABC 123').lot`), '');
   assert.equal(run(`boxParse('   ')`), null);
+});
+
+// ================= Tahun-week & sheet Planning per tahun =================
+test('pmWeekYear: tahun week di pergantian tahun (aturan Minggu-Sabtu)', () => {
+  assert.equal(run(`pmWeekYear('2026-12-27')`), 2026);   // Week 53 2026
+  assert.equal(run(`pmWeekYear('2027-01-02')`), 2026);   // Sabtu, masih Week 53 2026
+  assert.equal(run(`pmWeekYear('2027-01-03')`), 2027);   // Minggu = Week 1 2027
+  assert.equal(run(`pmWeek('2027-01-03')`), 1);
+  assert.equal(run(`pmWeekYear('2025-12-28')`), 2026);   // Minggu 28 Des 2025 = Week 1 2026
+  assert.equal(run(`pmWeek('2025-12-28')`), 1);
+  assert.equal(run(`pmWeekYear('2026-11-25')`), 2026);
+});
+test('pmWeekDates: 7 tanggal Minggu-Sabtu; filter tahun membedakan Week 1 dua tahun berbeda', () => {
+  assert.deepEqual([...run(`pmWeekDates(48, '2026-11-25', 2026)`)], ['2026-11-22', '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28']);
+  assert.deepEqual([...run(`pmWeekDates(53, '2027-01-01', 2026)`)], ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']);
+  assert.deepEqual([...run(`pmWeekDates(1, '2027-01-04', 2027)`)].slice(0, 2), ['2027-01-03', '2027-01-04']);
+  assert.equal(run(`pmWeekDates(1, '2026-07-01').length`), 14);   // tanpa filter tahun: Week 1 muncul dua kali dalam +-200 hari
+  assert.equal(run(`pmWeekDates(1, '2026-07-01', 2026).length`), 7);
+});
+test('planParseSheetId: link, ID polos, dan input salah', () => {
+  const id = '18ifxSjAC27iXZbYRWAZ0eMQulsSwqtQaGCQ_ZOeZkpo';
+  assert.equal(run(`planParseSheetId('https://docs.google.com/spreadsheets/d/${id}/edit#gid=0')`), id);
+  assert.equal(run(`planParseSheetId('  ${id}  ')`), id);
+  assert.equal(run(`planParseSheetId('abc')`), '');
+  assert.equal(run(`planParseSheetId('')`), '');
+});
+
+// ================= Penyebab gagal muat (dibaca orang) =================
+test('pmErrWhy: klasifikasi penyebab gagal', () => {
+  assert.match(run(`pmErrWhy(Object.assign(new Error('x'), { status: 401 }))`), /login ulang/);
+  assert.match(run(`pmErrWhy(Object.assign(new Error('The caller does not have permission'), { status: 403 }))`), /akses/);
+  assert.match(run(`pmErrWhy(Object.assign(new Error('Requested entity was not found.'), { status: 404 }))`), /tidak ditemukan/);
+  assert.match(run(`pmErrWhy(new TypeError('Failed to fetch'))`), /Koneksi/);
+  assert.match(run(`pmErrWhy(Object.assign(new Error('quota'), { status: 429 }))`), /Kuota/);
+  assert.equal(run(`pmErrWhy(new Error('Tab Week 48 tidak ada di Sheet Planning 2026'))`), 'Tab Week 48 tidak ada di Sheet Planning 2026');
+  run(`navigator.onLine = false`); assert.match(run(`pmErrWhy(new Error('apa saja'))`), /Tidak ada koneksi/); run(`navigator.onLine = true`);
+});
+
+// ================= Validasi planning saat simpan =================
+test('pmPlanIssues: kode di luar planning, melebihi plan, dan tanpa nama produk', () => {
+  const out = run(`pmPlanIssues({ left: { CHM: 2, XYZ: 1, '': 1, PLM: 0 } }, [{ p: 'CHM 200', b: '5', c: 'CHM' }, { p: 'PLM 200', b: '2', c: 'PLM' }], 48)`);
+  assert.equal(out.length, 3);
+  assert.ok(out.some(t => /CHM.*melebihi planning 2 batch/.test(t)));
+  assert.ok(out.some(t => /“XYZ” tidak ada di planning week 48/.test(t)));
+  assert.ok(out.some(t => /tanpa nama produk/.test(t)));
+  assert.equal(run(`pmPlanIssues({ left: {} }, [], 48).length`), 0);
+});
+test('validasi end-to-end: pmPlanCalc + pmPlanIssues menandai kelebihan dan kode asing', () => {
+  const out = run(`pmPlanIssues(pmPlanCalc([{p:'CHM 200',b:'3',c:'CHM'}], 48, { a: { key: '2026-11-24|Shift 1|A', map: { CHM: 5, ZZZ: 1 } } }, false), [{p:'CHM 200',b:'3',c:'CHM'}], 48)`);
+  assert.equal(out.length, 2);
+  assert.ok(out.some(t => /CHM.*melebihi planning 2 batch/.test(t)) && out.some(t => /ZZZ/.test(t)));
+});
+
+// ================= Pembaca data Drive bersama (cache per file) =================
+test('djRead: file yang sama tidak diunduh ulang; hanya yang berubah atau baru', async () => {
+  run(`__calls.length = 0; __files = { f1: { v: 1 }, f2: { v: 2 }, f3: { v: 3 } }; DJ.mem = {}; __ls = {};`);
+  const files = id => run(`[{ id: 'f1', modifiedTime: 'T1' }, { id: 'f2', modifiedTime: 'T1' }, { id: 'f3', modifiedTime: '${id}' }]`);
+  const r1 = await run(`djRead([{ id: 'f1', modifiedTime: 'T1' }, { id: 'f2', modifiedTime: 'T1' }, { id: 'f3', modifiedTime: 'T1' }], 'ns', d => d.v)`);
+  assert.deepEqual({ ...r1 }, { f1: 1, f2: 2, f3: 3 }); assert.equal(run('__calls.length'), 3);
+  run(`__calls.length = 0`);
+  await run(`djRead([{ id: 'f1', modifiedTime: 'T1' }, { id: 'f2', modifiedTime: 'T1' }, { id: 'f3', modifiedTime: 'T1' }], 'ns', d => d.v)`);
+  assert.equal(run('__calls.length'), 0);                       // semua dari cache
+  run(`__files.f3 = { v: 33 }; __calls.length = 0`);
+  const r3 = await run(`djRead([{ id: 'f1', modifiedTime: 'T1' }, { id: 'f2', modifiedTime: 'T1' }, { id: 'f3', modifiedTime: 'T2' }], 'ns', d => d.v)`);
+  assert.deepEqual([...run('__calls')], ['f3']); assert.equal(r3.f3, 33);   // hanya f3 yang berubah
+  void files;
+});
+test('djRead: nilai null (bukan laporan) dan JSON rusak di-cache tanpa unduh ulang; tidak muncul di hasil', async () => {
+  run(`__calls.length = 0; __files = { rep: { pm: 1 }, other: { x: 1 } }; DJ.mem = {}; __ls = {};`);
+  const f = `[{ id: 'rep', modifiedTime: 'A' }, { id: 'other', modifiedTime: 'A' }, { id: 'broken', modifiedTime: 'A' }]`;
+  const r = await run(`djRead(${f}, 'ns2', d => d.pm ? { ok: true } : null)`);
+  assert.deepEqual(Object.keys(r), ['rep']);
+  run(`__calls.length = 0`); await run(`djRead(${f}, 'ns2', d => d.pm ? { ok: true } : null)`);
+  assert.equal(run('__calls.length'), 0);
+});
+test('djRead: gangguan koneksi dilempar ulang dan file itu tidak ditandai sebagai terbaca', async () => {
+  run(`__calls.length = 0; DJ.mem = {}; __ls = {}; __files = { good: { v: 1 } };`);
+  await assert.rejects(run(`djRead([{ id: 'net', modifiedTime: 'A' }, { id: 'good', modifiedTime: 'A' }], 'ns3', d => d.v)`), /Failed to fetch/);
+  assert.equal(run(`djFresh('ns3', { id: 'net', modifiedTime: 'A' })`), false);
+});
+test('djPersist: cache dipangkas ke batas terbaru dan tersimpan ke localStorage', async () => {
+  run(`DJ.mem = {}; __ls = {}; __files = {}; for(let i = 0; i < 5; i++) __files['k' + i] = { v: i };`);
+  await run(`djRead([0,1,2,3,4].map(i => ({ id: 'k' + i, modifiedTime: '2026-11-0' + (i + 1) })), 'ns4', d => d.v, { max: 3 })`);
+  assert.deepEqual(Object.keys(JSON.parse(run(`__ls['dj_ns4']`))).sort(), ['k2', 'k3', 'k4']);   // 3 terbaru menurut modifiedTime
 });
