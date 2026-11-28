@@ -197,6 +197,33 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - `node --test tests/logic.test.mjs`: 14 tes logika murni yang mengambil fungsi langsung dari `www/index.html`: week Minggu-Sabtu (termasuk pergantian tahun dan 53 week 2026), nama tab planning, batch planning, kode produk, hitung sisa masakan (hanya entry dalam rentang week), dan parser kode box (lot, Mc, PB, expire). Bila file ada di lokasi lain, set `APP_HTML=path/index.html`.
 - Keduanya tanpa dependensi (hanya Node 22) dan dijalankan workflow sebelum build APK; bila gagal, rilis berhenti.
 
+## Perubahan 1.4.18
+
+**Sheet Planning per tahun (siap 2027)**
+- Pengaturan kini punya baris **Sheet Planning 2027** (tahun depan): tempel link atau ID Google Sheet-nya, tersimpan di HP itu. Tidak perlu menunggu update app. Bila sheet tahun berjalan belum ada di kode, barisnya juga muncul.
+- Planning di Entry dan Dashboard Proses memakai sheet **tahun dari week-nya** (pergantian tahun diatur: Minggu 3 Jan 2027 = Week 1 tahun 2027, sedangkan Week 53 2026 tetap di sheet 2026). Halaman Planning memilih tahun berjalan otomatis.
+- **Pengingat** mulai 15 Nov bila sheet tahun depan belum diisi (sekali per hari). Master SKU dan Cek akses Drive ikut memakai sheet tahun berjalan / semua tahun yang ada.
+- Bila sheet tahun itu belum diisi, pesan error menyebut tahunnya dan menunjuk ke Pengaturan.
+
+**Tanggal form Entry Proses dan week aktif**
+- Di bawah kolom Tanggal ada **chip Week aktif** (mis. "Week 48 · 22 Nov – 28 Nov"). Bila tanggal bukan hari ini muncul tanda "bukan hari ini" dan tombol **Pakai hari ini**.
+- Sekali per sesi, saat tab Entry Proses dibuka dan tanggal draft tertinggal, muncul pertanyaan **Pakai tanggal hari ini?** (isi draft tetap dipertahankan).
+- Mengganti tanggal ke week lain kini ikut **memuat ulang planning** week itu (sebelumnya planning week lama tetap terpakai).
+
+**Status muat yang jelas**
+- Dashboard Proses menampilkan "Terakhir dimuat 14:23 (planning) · 14:23 (Drive)". Bila gagal memperbarui, data lama tetap tampil dengan peringatan dan **penyebab yang bisa dibaca**: tidak ada koneksi, sesi Google habis, tidak punya akses, sheet/tab tidak ditemukan, kuota penuh. Data lebih dari 6 jam diberi tanda "data lama".
+- Form Entry menampilkan waktu muat laporan Drive dan penyebab bila gagal. Error HTTP dari Google kini menyertakan kode status (dipakai untuk penyebab di atas).
+
+**Validasi planning saat simpan laporan Proses**
+- Sebelum diunggah, laporan dicek terhadap planning week-nya (dengan data Drive terbaru): **Kode Masak yang tidak ada di planning**, **total dimasak melebihi plan** (selisih batch), dan **aktivitas Masak tanpa nama produk**. Temuan tampil sebagai daftar dengan pilihan **Tetap simpan** atau batal; tidak memakai password. Bila planning belum dimuat, pengecekan dilewati.
+
+**Satu pembaca data Drive**
+- Indeks kode box Filling-DE dan cache laporan Proses per week kini memakai **satu pembaca bersama** (`djRead`): 4 unduhan paralel, cache per file (id + waktu ubah) di HP, hanya file baru/berubah yang diunduh, gangguan koneksi dibedakan dari file rusak. Indeks kode box lama dibersihkan dan dibangun ulang otomatis sekali.
+
+**Pengecekan otomatis bertambah**
+- `scripts/check-handlers.mjs` kini juga menandai **fungsi yang dipanggil tetapi tidak ada definisinya** (mis. terhapus saat kode ditulis ulang).
+- `tests/logic.test.mjs`: 24 tes (tahun-week dan Week 53/1, pemilihan tanggal per week-year, ID sheet dari link, penyebab gagal, temuan planning, dan pembaca Drive bersama).
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
