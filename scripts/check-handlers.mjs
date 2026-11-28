@@ -75,6 +75,18 @@ for (const m of moduleCode.matchAll(new RegExp('[\'"`]\\s*(' + ident + ')\\(', '
 
 for (const [n, why] of missing) problems.push(`Handler "${n}" (${why}) belum didaftarkan di Object.assign(window, {...}) -> tombolnya tidak akan jalan.`);
 
+// (c) fungsi milik app (awalan pm/plan/dj/hist/box/ss/rw/eff/sk...) yang DIPANGGIL tetapi tidak pernah didefinisikan:
+// mis. fungsi ikut terhapus saat blok kode ditulis ulang. Dianggap terdefinisi bila ada "function nama", atau "nama =" (const/let/var/penugasan).
+const OWN = '(?:pm|plan|dj|hist|box|ss|rw|eff|sk|pend|bio|rem|err|nativeC|open)';
+const called = new Set();
+for (const m of moduleCode.matchAll(new RegExp('(?<![\\w.$])(' + OWN + '[A-Z][\\w$]*)\\s*\\(', 'g'))) called.add(m[1]);
+const stripped = moduleCode.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+for (const n of called) {
+  if (exported.has(n) || defs.has(n)) continue;
+  const def = new RegExp('function\\s+' + n + '\\b|(?<![\\w.$])' + n + '\\s*=(?![=>])|(?<![\\w.$])' + n + '\\s*:|[\\s(,]' + n + '\\s*[,)]\\s*=>|(?:const|let|var)\\s+' + n + '\\b');
+  if (!def.test(stripped)) problems.push(`Fungsi "${n}" dipanggil tetapi tidak ada definisinya di index.html (terhapus atau salah ketik?).`);
+}
+
 // ---------- hasil ----------
 console.log(`${file}: ${scripts.length} script, ${exported.size} nama global/terdaftar, ${defs.size} fungsi module diperiksa.`);
 if (problems.length) {
