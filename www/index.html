@@ -1326,7 +1326,7 @@ async function driveFetch(url, options={}, retriedAfterAuth=false){
       await getAccessToken();
       return driveFetch(url, options, true);
     }
-    throw new Error('Sesi Google berakhir, silakan login ulang.');
+    { const e = new Error('Sesi Google berakhir, silakan login ulang.'); e.status = 401; throw e; }
   }
   if(!res.ok){
     let t = '';
@@ -1338,7 +1338,7 @@ async function driveFetch(url, options={}, retriedAfterAuth=false){
         detail = (parsed.error && (parsed.error.message || parsed.error.status)) || t;
       }catch(e){ /* bukan JSON, pakai teks mentah */ }
     }
-    throw new Error(detail || `Google Drive menolak permintaan (HTTP ${res.status} ${res.statusText || ''})`.trim());
+    { const e = new Error(detail || `Google Drive menolak permintaan (HTTP ${res.status} ${res.statusText || ''})`.trim()); e.status = res.status; throw e; }
   }
   return res;
 }
@@ -3171,7 +3171,7 @@ async function findBoxConflicts(data, jsonName, folderId){
       showStatus('Memeriksa kode box terhadap riwayat…', 'info');
       await histEnsureIndex(files);
       const idx = histLoadIdx();
-      files.forEach(f => { const ix = idx[f.id]; if(ix) hist.push(...boxRows(ix.es, f.name)); });
+      files.forEach(f => { const ix = idx[f.id]; if(ix) hist.push(...boxRows(ix.v || [], f.name)); });
     }
   }
   // 3) lot sama -> PB / Expire / SKU harus sama
@@ -3324,9 +3324,49 @@ function openHistoryGuarded(){
   openHistory();   // membuka Riwayat tidak lagi minta password (hapus/timpa tetap minta)
 }
 
+// ===================== PEMBACA DATA DRIVE BERSAMA (cache per file) =====================
+// Satu jalur untuk membaca isi file .json di Drive: 4 unduhan paralel, cache per file (id + modifiedTime) di memori + localStorage,
+// hanya file baru/berubah yang diunduh. Dipakai oleh indeks kode box Filling-DE (ns 'hist') dan cache laporan Proses per week (ns 'pm').
+const DJ = { mem: {}, conc: 4 };
+function djStore(ns){
+  if(!DJ.mem[ns]){ let o = {}; try{ o = JSON.parse(localStorage.getItem('dj_' + ns) || '{}') || {}; }catch(e){ o = {}; } DJ.mem[ns] = o; }
+  return DJ.mem[ns];
+}
+function djPersist(ns, max){
+  const o = djStore(ns), ids = Object.keys(o);
+  if(ids.length > max) ids.sort((a, b) => String(o[b].mt).localeCompare(String(o[a].mt))).slice(max).forEach(k => delete o[k]);
+  try{ localStorage.setItem('dj_' + ns, JSON.stringify(o)); }catch(e){}
+}
+const djFresh = (ns, f) => { const e = djStore(ns)[f.id]; return !!e && e.mt === f.modifiedTime; };
+// files: [{id, modifiedTime}]; extract(json, file) -> nilai (null = bukan laporan; tetap di-cache supaya tidak diunduh ulang)
+// hasil: { [id]: nilai } hanya untuk nilai bukan null. Gangguan koneksi dilempar ulang; file rusak ditandai null.
+async function djRead(files, ns, extract, o){
+  o = o || {};
+  const st = djStore(ns), todo = files.filter(f => !djFresh(ns, f));
+  let i = 0, done = 0;
+  const worker = async () => {
+    while(i < todo.length){
+      const f = todo[i++];
+      try{
+        const data = await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`)).json();
+        st[f.id] = { mt: f.modifiedTime, v: extract(data, f) };
+      }catch(err){
+        if(isNetErr(err)) throw err;
+        st[f.id] = { mt: f.modifiedTime, v: null };
+      }
+      done++; if(o.onProgress) o.onProgress(done, todo.length);
+    }
+  };
+  try{ await Promise.all(Array.from({ length: Math.min(DJ.conc, todo.length) }, worker)); }
+  finally{ if(todo.length) djPersist(ns, o.max || 600); }
+  const out = {};
+  files.forEach(f => { const e = st[f.id]; if(e && e.mt === f.modifiedTime && e.v != null) out[f.id] = e.v; });
+  return out;
+}
+try{ localStorage.removeItem('de_box_index_v1'); }catch(e){}   // indeks lama (sebelum pembaca bersama)
+
 // ===================== RIWAYAT: pencarian, filter & telusuri kode box =====================
 // Indeks isi laporan (No. DE, SKU, Kode Box) disimpan di memori + localStorage; hanya file baru/berubah yang dibaca ulang dari Drive.
-const HIST_IDX_KEY = 'de_box_index_v1';
 const HIST_PAGE = 10;
 let histFiles = [], histFiltered = [], histShown = 0, histIdx = null, histBuilding = false, histDebounce = null;
 
@@ -3336,21 +3376,7 @@ function histParseName(name){
   const m = String(name || '').match(/^Laporan-DE_(\d{4})-(\d{2})-(\d{2})_Shift-(\d+)_Group-(.+?)\.(json|txt)$/i);
   return m ? { date: `${m[1]}-${m[2]}-${m[3]}`, month: `${m[1]}-${m[2]}`, shift: 'Shift ' + m[4], group: m[5].toUpperCase() } : null;
 }
-function histLoadIdx(){
-  if(histIdx) return histIdx;
-  histIdx = {};
-  try{ const t = localStorage.getItem(HIST_IDX_KEY); if(t) histIdx = JSON.parse(t) || {}; }catch(e){ histIdx = {}; }
-  return histIdx;
-}
-function histSaveIdx(){
-  try{
-    const keys = Object.keys(histIdx || {});
-    if(keys.length > 600){
-      keys.sort((x, y) => String(histIdx[y].mt).localeCompare(String(histIdx[x].mt))).slice(600).forEach(k => delete histIdx[k]);
-    }
-    localStorage.setItem(HIST_IDX_KEY, JSON.stringify(histIdx));
-  }catch(e){}
-}
+const histLoadIdx = () => djStore('hist');   // { id: {mt, v: [[noDE, SKU, sterilizer, kodeBox, kodeBox00:00], ...]} }
 // [noDE, SKU, sterilizer, kodeBox, kodeBox00:00]
 function histEntriesOf(data){
   const list = (data && Array.isArray(data.deEntries)) ? data.deEntries : [];
@@ -3359,35 +3385,13 @@ function histEntriesOf(data){
 }
 const histEntryHay = e => histNorm('DE' + e[0] + ' MC' + e[0] + ' ' + e[1] + ' ' + e[2] + ' ' + reportBoxCode(e[3]) + ' ' + reportBoxCode(e[4]));
 
-// Baca isi file .json yang belum terindeks / sudah berubah. onProgress(done,total)
+// Baca isi file .json yang belum terindeks / sudah berubah (lewat pembaca bersama). onProgress(done,total); hasil = jumlah file yang dibaca
 async function histEnsureIndex(files, onProgress){
-  const idx = histLoadIdx();
-  const todo = files.filter(f => histIsJson(f) && (!idx[f.id] || idx[f.id].mt !== f.modifiedTime));
-  if(!todo.length) return 0;
-  let i = 0, done = 0;
-  const worker = async () => {
-    while(i < todo.length){
-      const f = todo[i++];
-      try{
-        const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`);
-        const data = await res.json();
-        idx[f.id] = { mt: f.modifiedTime, es: histEntriesOf(data) };
-      }catch(err){
-        if(isNetErr(err)) throw err;
-        idx[f.id] = { mt: f.modifiedTime, es: [] };   // bukan file laporan / rusak: tandai supaya tidak dibaca berulang
-      }
-      done++;
-      if(onProgress) onProgress(done, todo.length);
-    }
-  };
-  try{ await Promise.all([worker(), worker(), worker(), worker()]); }
-  finally{ histSaveIdx(); }
-  return todo.length;
+  const js = files.filter(histIsJson), n = js.filter(f => !djFresh('hist', f)).length;
+  if(n) await djRead(js, 'hist', histEntriesOf, { onProgress, max: 600 });
+  return n;
 }
-function histUnindexedCount(){
-  const idx = histLoadIdx();
-  return histFiles.filter(f => histIsJson(f) && (!idx[f.id] || idx[f.id].mt !== f.modifiedTime)).length;
-}
+function histUnindexedCount(){ return histFiles.filter(f => histIsJson(f) && !djFresh('hist', f)).length; }
 async function histBuildIndexUI(){
   if(histBuilding) return;
   if(!histFiles.length){ showStatus('ℹ Muat riwayat dulu', 'info'); return; }
@@ -3461,7 +3465,7 @@ function histApplyFilters(){
         const ix = isJson ? idx[f.id] : (isTxt ? byName[f.name.replace(/\.txt$/i, '.json')] : null);   // .txt ikut hasil .json pasangannya
         if(!ix) return;
         const boxTerms = terms.filter(t => !nh.includes(t));
-        const found = ix.es.filter(e => { const eh = histEntryHay(e); return boxTerms.every(t => eh.includes(t)); });
+        const found = (ix.v || []).filter(e => { const eh = histEntryHay(e); return boxTerms.every(t => eh.includes(t)); });
         if(!found.length) return;
         hits = found;
       }
@@ -6303,6 +6307,7 @@ function showPage(p){
   document.querySelectorAll('#botnav button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
   window.scrollTo(0, 0);
   jbSchedule();
+  if(p === 'proc') setTimeout(pmCheckDate, 300);
 }
 function showSub(p, s){
   document.querySelectorAll('#pg-' + p + ' .sub').forEach(e => e.classList.toggle('on', e.id === 'sub-' + s));
@@ -6311,7 +6316,7 @@ function showSub(p, s){
   jbSchedule();
   if(s === 'laporan'){ reportImageGroup = 'all'; renderReportText(); if(deEntries.some(d => d.deNumber)) generateDeImage(); }
   if(s === 'dash') updateSummary();
-  if(s === 'proc-entry') pmRender();
+  if(s === 'proc-entry'){ pmRender(); pmCheckDate(); }
   if(s === 'proc-laporan') pmRenderReport();
   // Geser (swipe) bukan "klik": popup login Google / prompt password bisa diblokir browser. Jadi saat pindah tab dengan geser,
   // tab yang butuh login Google tidak otomatis memuat; pengguna tinggal tekan tombol Muat/Muat Ulang di tab itu.
@@ -6523,7 +6528,7 @@ async function skuMasterLoad(){
   if(!accessToken) return;
   try{
     const H = { headers: { Authorization: 'Bearer ' + accessToken } };
-    const base = `https://sheets.googleapis.com/v4/spreadsheets/${PLAN_FILES[2026]}`;
+    const base = `https://sheets.googleapis.com/v4/spreadsheets/${planLatestId()}`;
     const m = await fetch(`${base}?fields=sheets.properties(title,sheetId)`, H);
     if(!m.ok) return;
     const tabs = ((await m.json()).sheets || []).map(x => x.properties);
@@ -6737,9 +6742,37 @@ async function installApp(){
 // Satu Google Sheet per tahun. Tahun baru (mis. 2027): cukup tambah barisnya di PLAN_FILES.
 const PLAN_FILES = { 2026: '18ifxSjAC27iXZbYRWAZ0eMQulsSwqtQaGCQ_ZOeZkpo' };
 const PLAN_SHEET = { intervalMs: 60000, maxRows: 150 };
-let planYear = Math.max(...Object.keys(PLAN_FILES).map(Number));
-try{ const y = localStorage.getItem('planYear'); if(y && PLAN_FILES[y]) planYear = Number(y); }catch(e){}
+// Sheet tahun berikutnya bisa diisi dari Pengaturan (tempel link/ID) tanpa menunggu update app; disimpan di HP ini.
+const PLAN_EXTRA_KEY = 'plan_files_extra';
+function planParseSheetId(v){
+  const t = String(v || '').trim(), m = /\/d\/([A-Za-z0-9_-]{20,})/.exec(t);
+  return m ? m[1] : (/^[A-Za-z0-9_-]{20,}$/.test(t) ? t : '');
+}
+try{ const ex = JSON.parse(localStorage.getItem(PLAN_EXTRA_KEY) || '{}') || {}; Object.keys(ex).forEach(y => { const id = planParseSheetId(ex[y]); if(id && !PLAN_FILES[y]) PLAN_FILES[y] = id; }); }catch(e){}
+function planExtraSet(year, id){
+  PLAN_FILES[year] = id;
+  try{ const ex = JSON.parse(localStorage.getItem(PLAN_EXTRA_KEY) || '{}') || {}; ex[year] = id; localStorage.setItem(PLAN_EXTRA_KEY, JSON.stringify(ex)); }catch(e){}
+}
+const planNextYear = () => new Date().getFullYear() + 1;
+function planLatestId(){   // sheet tahun berjalan (atau yang terbaru yang ada) untuk master SKU / cek akses
+  const nowY = new Date().getFullYear(), ys = Object.keys(PLAN_FILES).map(Number).sort((a, b) => b - a);
+  return PLAN_FILES[ys.find(y => y <= nowY) || ys[0]];
+}
+let planYear = (() => { const nowY = new Date().getFullYear(); return PLAN_FILES[nowY] ? nowY : Math.max(...Object.keys(PLAN_FILES).map(Number)); })();
+try{ const y = localStorage.getItem('planYear'), nowY = new Date().getFullYear(); if(y && PLAN_FILES[y]) planYear = (Number(y) < nowY && PLAN_FILES[nowY]) ? nowY : Number(y); }catch(e){}
 function planSheetId(){ return PLAN_FILES[planYear]; }
+// Pengingat: mulai 15 Nov, bila sheet tahun depan belum diisi (sekali per hari)
+function planYearReminder(){
+  try{
+    const d = new Date(), nx = planNextYear();
+    if(PLAN_FILES[nx] || !(d.getMonth() === 11 || (d.getMonth() === 10 && d.getDate() >= 15))) return;
+    const day = d.toISOString().slice(0, 10);
+    if(localStorage.getItem('plan_rem_day') === day) return;
+    localStorage.setItem('plan_rem_day', day);
+    showStatus('⚠ Sheet Planning ' + nx + ' belum diisi — tempel link-nya di Pengaturan sebelum pergantian tahun', 'error');
+  }catch(e){}
+}
+setTimeout(planYearReminder, 4000);
 function planWeekNo(t){ const m = /(?:\bW|week)\s*0*(\d{1,2})\b/i.exec(String(t || '')); return m ? Number(m[1]) : 0; }
 const PLAN_CATS = { MK:'MILK', JU:'JUS', TE:'TEA', HE:'HEALTH' };
 let planTabs = [], planTab = '', planData = null, planCat = 'ALL', planQuery = '', planSortBy = 'sheet';
@@ -6779,14 +6812,19 @@ function planToSerial(v){
 }
 function planSetStatus(h){ const el = document.getElementById('planStatus'); if(el) el.innerHTML = h; }
 
-async function planFetchTabs(){
-  const res = await driveFetch(`https://sheets.googleapis.com/v4/spreadsheets/${planSheetId()}?fields=sheets.properties(title,hidden)`);
+function planIdFor(year){
+  const y = year || planYear, id = PLAN_FILES[y];
+  if(!id) throw new Error(`Sheet Planning ${y} belum diisi (Pengaturan → Sheet Planning ${y})`);
+  return id;
+}
+async function planFetchTabs(year){
+  const res = await driveFetch(`https://sheets.googleapis.com/v4/spreadsheets/${planIdFor(year)}?fields=sheets.properties(title,hidden)`);
   const data = await res.json();
   return (data.sheets || []).map(x => x.properties).filter(p => !p.hidden).map(p => p.title);
 }
-async function planFetchValues(tab){
+async function planFetchValues(tab, year){
   const range = encodeURIComponent(`'${tab.replace(/'/g, "''")}'!A1:V${PLAN_SHEET.maxRows}`);
-  const res = await driveFetch(`https://sheets.googleapis.com/v4/spreadsheets/${planSheetId()}/values/${range}?valueRenderOption=UNFORMATTED_VALUE`);
+  const res = await driveFetch(`https://sheets.googleapis.com/v4/spreadsheets/${planIdFor(year)}/values/${range}?valueRenderOption=UNFORMATTED_VALUE`);
   const data = await res.json();
   return data.values || [];
 }
@@ -7445,6 +7483,9 @@ const pmNum = (t, empty) => { const l = pmLines(t); return l.length ? l.map((x, 
 function pmWeek(s){ const d = new Date(s + 'T00:00:00'); if(isNaN(d)) return '-'; d.setDate(d.getDate() + 1);   // week berjalan Minggu-Sabtu (Week 48 2026 = 22-28 Nov)
    d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7)); const w = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - w) / 864e5 - 3 + ((w.getDay() + 6) % 7)) / 7); }
 
+// Tahun-week (ISO) dari sebuah tanggal, dengan aturan week Minggu-Sabtu yang sama seperti pmWeek (mis. Minggu 3 Jan 2027 = Week 1 tahun 2027)
+function pmWeekYear(s){ const d = new Date(s + 'T00:00:00'); if(isNaN(d)) return new Date().getFullYear(); d.setDate(d.getDate() + 1); d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7)); return d.getFullYear(); }
+
 const pmKey = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const pmFmOf = t => (PM.fm || {})[pmKey(t)] || 0;
 const pmPerOf = r => pmN(r.per) || pmFmOf(r.p);
@@ -7499,10 +7540,39 @@ function pmSet(path, v, rerender){
   if(/\.per$/.test(path) && k.length === 3){ const row = PM[k[0]][k[1]], n = pmN(v); if(row && row.p && n > 0){ PM.fm = PM.fm || {}; PM.fm[pmKey(row.p)] = n; pmSave(); } }
   if(path.indexOf('procs.') === 0){ pmLive(); pmPlanLive(); }
   if(/^plan\.\d+\.(b|mk)$/.test(path)) pmPlanLive();
-  if(/^d\.(tgl|shift|grp|wk)$/.test(path)){ pmPlanLive(); clearTimeout(pmWCTimer); pmWCTimer = setTimeout(() => { pmWC.at = 0; if(PM.planSrc && (accessToken || IS_NATIVE)) pmWeekCookLoad(true); }, 900); }
+  if(/^d\.(tgl|shift|grp|wk)$/.test(path)){ pmPlanLive(); pmWkChipRefresh(); clearTimeout(pmWCTimer); pmWCTimer = setTimeout(() => { pmWC.at = 0; if(!(accessToken || IS_NATIVE)) return; if(PM.planSrc && planWeekNo(PM.planSrc) !== Number(pmWk())) pmLoadPlanFromSheet(true); else if(PM.planSrc) pmWeekCookLoad(true); }, 900); }
   if(rerender) pmRender();
 }
 function pmTab(t){ PM.tab = t; pmSave(); pmRender(); }
+// Chip "Week aktif" di bawah tanggal + peringatan bila tanggal form bukan hari ini
+function pmWkChipHtml(){
+  const tgl = PM.d.tgl; if(!tgl) return '📅 Isi tanggal untuk melihat week';
+  const wk = pmWeek(tgl), ds = pmWeekDates(wk, tgl, pmWeekYear(tgl)).sort();
+  const rng = ds.length ? ` · ${pmDShort(ds[0])} – ${pmDShort(ds[ds.length - 1])}` : '';
+  return `📅 Week ${pmE(wk)}${pmE(rng)}` + (tgl !== pmTodayIso() ? ` <span style="color:var(--amber)">· bukan hari ini</span> ${pmBt('Pakai hari ini', 'pmUseToday()', 'margin-left:6px')}` : '');
+}
+function pmWkChipRefresh(){ const el = document.getElementById('pmWkChip'); if(el) el.innerHTML = pmWkChipHtml(); }
+function pmUseToday(){
+  PM.d.tgl = pmTodayIso(); PM.d.wk = ''; pmSave(); pmRender();
+  showStatus('✓ Tanggal form diganti ke hari ini (Week ' + pmWeek(PM.d.tgl) + ')', 'success');
+  if(accessToken || IS_NATIVE) pmLoadPlanFromSheet(true);   // planning mengikuti week yang baru
+}
+// Sekali per sesi, saat tab Entry Proses dibuka: tanggal draft tertinggal -> tawarkan tanggal hari ini
+let pmDateAsked = false;
+function pmCheckDate(){
+  if(pmDateAsked || curPage !== 'proc') return;
+  const sub = document.getElementById('sub-proc-entry'); if(!sub || !sub.classList.contains('on')) return;
+  if(!PM) pmLoad();
+  pmDateAsked = true;
+  const today = pmTodayIso(), tgl = PM.d.tgl; if(!tgl || tgl === today) return;
+  const n = PM.procs.reduce((a, p) => a + p.items.length, 0), dl = iso => `${pmDShort(iso)} ${iso.slice(0, 4)}`;
+  const el = mkSheet('pmDateBg',
+    '<div style="' + SHEET_TITLE + '">Tanggal form belum hari ini</div>'
+    + `<div style="font-size:13px;line-height:1.55;margin:8px 0 14px">Tanggal form Entry Proses masih <b>${pmE(dl(tgl))}</b> (Week ${pmE(pmWeek(tgl))}), sedangkan hari ini <b>${pmE(dl(today))}</b> (Week ${pmE(pmWeek(today))}). Planning dan hitungan masakan mengikuti week dari tanggal form.${n ? ` Isi draft (${n} aktivitas) tetap dipertahankan.` : ''}</div>`
+    + '<div style="display:flex;flex-wrap:wrap;gap:10px"><button id="pmDateUse" class="pbtn btn-primary" style="flex:1 1 100%">Pakai tanggal hari ini</button><button id="pmDateKeep" class="pbtn btn-secondary" style="flex:1 1 100%;border:1px solid var(--line)">Tetap ' + pmE(dl(tgl)) + '</button></div>');
+  el.querySelector('#pmDateUse').onclick = () => { el.remove(); pmUseToday(); };
+  el.querySelector('#pmDateKeep').onclick = () => el.remove();
+}
 function pmAddItem(pi, kind){
   const p = PM.procs[pi];
   if(kind === 'm'){
@@ -7616,7 +7686,22 @@ function pmItemHtml(it, pi, ii){
 // Produk = kolom E "Product Name"; Batch = angka SETELAH garis miring di kolom I "Achivment (batch)" (mis. "8.8/9" -> 9).
 // Sisa batch = Batch planning - batch yang sudah dimasak di Proses milk (Proses 1, 2, 10, 11 = proses bertanda "milk"), dicocokkan lewat Kode Masak.
 let pmPlanBusyAuto = false, pmWCTimer = null;
-let pmWkTabs = [], pmWkBusy = false, pmWkLastTry = 0, pmPlanInfo = '';
+let pmWkTabs = [], pmWkBusy = false, pmWkLastTry = 0, pmPlanInfo = '', pmWkTabsYear = 0, pmWCErr = '';
+const pmTabsCache = {};   // tahun -> daftar nama tab sheet Planning (cache sesi)
+async function pmTabsFor(year, force){ if(force || !pmTabsCache[year]) pmTabsCache[year] = await planFetchTabs(year); return pmTabsCache[year]; }
+// (5) penyebab gagal muat yang bisa dibaca orang, bukan pesan teknis
+function pmErrWhy(e){
+  const m = String((e && e.message) || e || ''), st = e && e.status;
+  if(typeof navigator !== 'undefined' && navigator.onLine === false) return 'Tidak ada koneksi internet';
+  if(st === 401 || /sesi google|login ulang/i.test(m)) return 'Sesi Google habis — login ulang';
+  if(st === 403 || /permission|forbidden|insufficient|akses/i.test(m)) return 'Tidak punya akses ke sheet/folder itu' + (m ? ' (' + m.slice(0, 70) + ')' : '');
+  if(st === 404 || /not found|tidak ditemukan/i.test(m)) return 'Sheet atau tab tidak ditemukan';
+  if(st === 429 || /quota|rate limit/i.test(m)) return 'Kuota Google penuh — coba lagi beberapa menit';
+  if(isNetErr(e)) return 'Koneksi bermasalah / server Google tidak terjangkau';
+  return m.slice(0, 140) || 'Gagal memuat';
+}
+const pmTimeTxt = ts => ts ? new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-';
+const pmTodayIso = () => isoDateStr(new Date());
 function pmBatchTotal(str){
   const m = /\/\s*([\d.,]+)/.exec(String(str == null ? '' : str)); if(!m) return '';
   const n = parseFloat(m[1].replace(',', '.'));
@@ -7640,10 +7725,10 @@ function pmItemsOfData(data){   // semua aktivitas dalam satu file Drive: input 
 // Cache batch yang sudah dimasak per laporan (Drive) untuk week terpilih
 let pmWC = { wk: 0, at: 0, files: {} }, pmWCBusy = false, pmWCLast = 0;
 try{ const c = JSON.parse(localStorage.getItem('pm_wc_v2') || 'null'); if(c && c.files) pmWC = Object.assign(pmWC, c, { at: 0 }); }catch(e){}
-function pmWeekDates(wk, baseIso){
+function pmWeekDates(wk, baseIso, year){
   const base = new Date((baseIso || PM.d.tgl || isoDateStr(new Date())) + 'T00:00:00'), out = [];
   if(isNaN(base)) return out;
-  for(let i = -200; i <= 200; i++){ const d = new Date(base); d.setDate(d.getDate() + i); const iso = isoDateStr(d); if(pmWeek(iso) === wk) out.push(iso); }
+  for(let i = -200; i <= 200; i++){ const d = new Date(base); d.setDate(d.getDate() + i); const iso = isoDateStr(d); if(pmWeek(iso) === wk && (!year || pmWeekYear(iso) === year)) out.push(iso); }
   return out;
 }
 // Total batch yang dimasak selama week terpilih (SEMUA proses: milk, juice, tea, dll):
@@ -7674,6 +7759,17 @@ function pmPlanCalc(planRows, wkArg, filesArg, formIn){
   rows.left = pool;
   return rows;
 }
+// Temuan untuk laporan yang akan disimpan: Kode Masak di luar planning week itu, atau total dimasak melebihi plan
+function pmPlanIssues(calc, planRows, wk){
+  const inPlan = new Set((planRows || []).filter(r => String(r.p || '').trim() && pmN(r.b) > 0).map(r => pmCode(r.mk || r.c || r.p)));
+  const out = [];
+  Object.keys(calc.left || {}).forEach(k => {
+    const n = calc.left[k]; if(n <= 1e-9) return;
+    if(!k) out.push('Ada aktivitas Masak tanpa nama produk (' + pmBFmt(n) + ' batch)');
+    else out.push(inPlan.has(k) ? `${k}: total dimasak week ${wk} melebihi planning ${pmBFmt(n)} batch` : `Kode Masak “${k}” tidak ada di planning week ${wk}`);
+  });
+  return out;
+}
 const pmPlsTxt = c => c.plan > 0 ? `Plan ${pmBFmt(c.plan)} · Dimasak ${pmBFmt(c.cooked)} · <b style="color:${c.sisa > 1e-9 ? 'var(--cyan)' : 'var(--green)'}">${c.sisa > 1e-9 ? 'Sisa ' + pmBFmt(c.sisa) : 'Done'}</b>` : '';
 function pmPlanLive(){
   const c = pmPlanCalc();
@@ -7682,7 +7778,8 @@ function pmPlanLive(){
   if(el){
     const left = Object.keys(c.left || {}).filter(k => c.left[k] > 1e-9).map(k => pmE(k));
     const nf = Object.values(pmWC.files || {}).filter(f => pmWeek(f.key.split('|')[0]) === Number(pmWk())).length;
-    el.innerHTML = `Dimasak dihitung selama week ${pmE(pmWk())}: form ini + ${nf} laporan lain${pmWCBusy ? ' · memuat dari Drive…' : ''}`
+    el.innerHTML = `Dimasak dihitung selama week ${pmE(pmWk())}: form ini + ${nf} laporan lain${pmWCBusy ? ' · memuat dari Drive…' : (pmWC.ts ? ' · dimuat ' + pmTimeTxt(pmWC.ts) : '')}`
+      + (pmWCErr ? `<br><span style="color:var(--amber)">⚠ Gagal memuat laporan Drive: ${pmE(pmWCErr)}${pmWC.ts ? ' — memakai data ' + pmTimeTxt(pmWC.ts) : ''}</span>` : '')
       + (left.length ? `<br><span style="color:var(--amber)">⚠ Kode Masak tidak cocok dengan planning: ${left.join(', ')} — pilih kode dari daftar (tanpa angka, mis. CHM)</span>` : '');
   }
 }
@@ -7690,81 +7787,88 @@ const pmDShort = iso => { const [, m, d] = String(iso).split('-'); return `${+d}
 function pmWeekRangeTxt(wk){ const ds = pmWeekDates(wk).sort(); return ds.length ? `${pmDShort(ds[0])} – ${pmDShort(ds[ds.length - 1])} ${ds[ds.length - 1].slice(0, 4)}` : ''; }
 // ---- Kartu Dashboard "Sisa masakan": week-nya MANDIRI (bukan tanggal form Entry). Bawaan = minggu berjalan (Minggu-Sabtu), bisa dipilih lewat dropdown. ----
 // Entry yang dihitung = semua proses dengan tanggal di dalam week itu (form Entry bila tanggalnya di week itu + log perangkat + laporan Drive).
-let PMDP = { wk: 0, tab: '', rows: [], at: 0, err: '' }, pmWCD = { wk: 0, at: 0, files: {} }, pmDBusy = false, pmDLast = 0;
+let PMDP = { y: 0, wk: 0, tab: '', rows: [], at: 0, ts: 0 }, pmWCD = { y: 0, wk: 0, at: 0, ts: 0, files: {} }, pmDBusy = false, pmDLast = 0, pmDErr = null;
 try{ const c = JSON.parse(localStorage.getItem('pm_dash_v1') || 'null'); if(c){ if(c.dp) PMDP = Object.assign(PMDP, c.dp, { at: 0 }); if(c.wc) pmWCD = Object.assign(pmWCD, c.wc, { at: 0 }); } }catch(e){}
-const pmTodayWk = () => pmWeek(isoDateStr(new Date()));
-const pmWkDash = () => Number(PM && PM.dashWk) || pmTodayWk();
-// file laporan Proses di Drive untuk 1 week -> peta batch dimasak per kode (dipakai form Entry dan Dashboard)
-async function pmFetchWeekFiles(wk, old, baseIso){
+const pmTodayWk = () => pmWeek(pmTodayIso());
+// file laporan Proses di Drive untuk 1 week -> peta batch dimasak per kode (dipakai form Entry dan Dashboard; lewat pembaca Drive bersama)
+async function pmFetchWeekFiles(wk, old, baseIso, year){
   await getAccessToken();
-  const folderId = await pmEnsureFolder(), dates = new Set(pmWeekDates(wk, baseIso));
+  const folderId = await pmEnsureFolder(), dates = new Set(pmWeekDates(wk, baseIso, year));
   const all = (await listAllFilesInFolder(folderId, true)).filter(f => { const m = /^Laporan-Proses_(\d{4}-\d{2}-\d{2})_.*\.json$/.exec(f.name); return m && dates.has(m[1]); });
-  const next = {};
-  await Promise.all(all.map(async f => {
-    if(old[f.id] && old[f.id].mt === f.modifiedTime){ next[f.id] = old[f.id]; return; }
-    const data = await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`)).json();
-    if(!data || !data.pm || !data.meta) return;
-    next[f.id] = { mt: f.modifiedTime, key: `${data.meta.tanggal}|${data.meta.shift}|${data.meta.group}`, map: pmCookMapOf(pmItemsOfData(data)) };
-  }));
-  return next;
+  return await djRead(all, 'pm', d => (d && d.pm && d.meta) ? { key: `${d.meta.tanggal}|${d.meta.shift}|${d.meta.group}`, map: pmCookMapOf(pmItemsOfData(d)) } : null, { max: 400 });
 }
+// pilihan week Dashboard: '' = minggu ini; 'YYYY-WW' = week tertentu; angka saja (format lama) = week itu di tahun berjalan
+function pmDashSel(){
+  const v = String((PM && PM.dashWk) || ''), m = /^(\d{4})-(\d{1,2})$/.exec(v), ty = pmWeekYear(pmTodayIso());
+  if(m) return { y: +m[1], w: +m[2], auto: false };
+  if(/^\d+$/.test(v)) return { y: ty, w: +v, auto: false };
+  return { y: ty, w: pmTodayWk(), auto: true };
+}
+const pmWkDash = () => pmDashSel().w;
 async function pmDashLoad(force){
   if(pmDBusy) return;
-  const wk = pmWkDash();
-  if(!force && (Date.now() - pmDLast < 60000 || (PMDP.wk === wk && Date.now() - PMDP.at < 300000))) return;
+  const sel = pmDashSel(), wk = sel.w, y = sel.y;
+  if(!force && (Date.now() - pmDLast < 60000 || (PMDP.wk === wk && PMDP.y === y && Date.now() - PMDP.at < 300000))) return;
   pmDBusy = true; pmDLast = Date.now(); pmRenderDash();
-  const today = isoDateStr(new Date());
   try{
     await getAccessToken();
-    if(force || !planTabs.length) planTabs = await planFetchTabs();
-    const tab = planTabs.find(t => planWeekNo(t) === wk);
-    if(!tab) PMDP = { wk, tab: '', rows: [], at: Date.now(), err: `Tab Week ${wk} tidak ada di sheet Planning` };
-    else{
-      const data = planParse(await planFetchValues(tab));
-      const rows = data ? data.items.map(x => ({ p: x.name, b: pmBatchTotal(x.batch), per: '', c: x.code || '', mk: '' })).filter(r => r.b) : [];
-      PMDP = { wk, tab, rows, at: Date.now(), err: rows.length ? '' : (data ? `Tab “${tab}” tidak punya baris planning` : `Format tab “${tab}” tidak dikenali`) };
-    }
-    const files = await pmFetchWeekFiles(wk, pmWCD.wk === wk ? pmWCD.files : {}, today);
-    pmWCD = { wk, at: Date.now(), files };
+    const tabs = await pmTabsFor(y, force), tab = tabs.find(t => planWeekNo(t) === wk);
+    if(!tab) throw new Error(`Tab Week ${wk} tidak ada di Sheet Planning ${y}`);
+    const data = planParse(await planFetchValues(tab, y));
+    const rows = data ? data.items.map(x => ({ p: x.name, b: pmBatchTotal(x.batch), per: '', c: x.code || '', mk: '' })).filter(r => r.b) : [];
+    if(!rows.length) throw new Error(data ? `Tab “${tab}” tidak punya baris planning` : `Format tab “${tab}” tidak dikenali`);
+    PMDP = { y, wk, tab, rows, at: Date.now(), ts: Date.now() };
+    const files = await pmFetchWeekFiles(wk, {}, pmTodayIso(), y);
+    pmWCD = { y, wk, at: Date.now(), ts: Date.now(), files };
+    pmDErr = null;
     try{ localStorage.setItem('pm_dash_v1', JSON.stringify({ dp: PMDP, wc: pmWCD })); }catch(e){}
-  }catch(e){ console.warn('pmDashLoad', e); PMDP.err = (e && e.message) ? e.message : 'Gagal memuat'; }
+  }catch(e){ console.warn('pmDashLoad', e); pmDErr = { k: y + '-' + wk, msg: pmErrWhy(e) }; }
   finally{ pmDBusy = false; pmRenderDash(); }
 }
 function pmDashPickWk(v){ PM.dashWk = v; pmSave(); pmDLast = 0; pmRenderDash(); if(accessToken || IS_NATIVE) pmDashLoad(true); }
 async function pmDashRefreshPlan(){
   showStatus('Memuat planning dan laporan Drive…', 'info');
   await pmDashLoad(true);
+  if(pmDErr) showStatus('✕ ' + pmDErr.msg, 'error'); else showStatus('✓ Planning dan laporan Drive dimuat', 'success');
 }
 function pmDashWkSel(){
-  const cur = String(PM.dashWk || ''), ws = [...new Set((planTabs || []).map(planWeekNo).filter(Boolean))].sort((a, b) => b - a);
-  if(cur && !ws.includes(Number(cur))) ws.push(Number(cur));
-  return `<select onchange="pmDashPickWk(this.value)"><option value=""${cur ? '' : ' selected'}>Minggu ini (W${pmTodayWk()})</option>`
-    + ws.filter(w => w !== pmTodayWk() || cur).map(w => `<option value="${w}"${String(w) === cur ? ' selected' : ''}>Week ${w}</option>`).join('') + '</select>';
+  const sel = pmDashSel(), cur = String(PM.dashWk || ''), tabs = pmTabsCache[sel.y] || [];
+  const ws = [...new Set(tabs.map(planWeekNo).filter(Boolean))].sort((a, b) => b - a);
+  if(!sel.auto && !ws.includes(sel.w)) ws.push(sel.w);
+  const isSel = w => !sel.auto && sel.w === w;
+  return `<select onchange="pmDashPickWk(this.value)"><option value=""${sel.auto ? ' selected' : ''}>Minggu ini (W${pmTodayWk()})</option>`
+    + ws.filter(w => !(sel.auto && w === pmTodayWk() && sel.y === pmWeekYear(pmTodayIso()))).map(w => `<option value="${sel.y}-${w}"${isSel(w) ? ' selected' : ''}>Week ${w}${sel.y !== new Date().getFullYear() ? ' (' + sel.y + ')' : ''}</option>`).join('') + '</select>';
 }
 // Kartu Dashboard: sisa masakan yang harus dimasak, disatukan per kode (CHM 125 + CHM 1000 = CHM)
 function pmDashSisaCard(){
-  const wk = pmWkDash(), ds = pmWeekDates(wk, isoDateStr(new Date())).sort(), rng = ds.length ? `${pmDShort(ds[0])} – ${pmDShort(ds[ds.length - 1])} ${ds[ds.length - 1].slice(0, 4)}` : '';
+  const sel = pmDashSel(), wk = sel.w, y = sel.y, ds = pmWeekDates(wk, pmTodayIso(), y).sort();
+  const rng = ds.length ? `${pmDShort(ds[0])} – ${pmDShort(ds[ds.length - 1])} ${ds[ds.length - 1].slice(0, 4)}` : '';
   const title = `📋 Sisa masakan · Week ${wk}${rng ? ' (' + pmE(rng) + ')' : ''}`;
   const btn = pmBt('↻ Muat planning & Drive', 'pmDashRefreshPlan()');
-  const sel = `<div class="field" style="margin-bottom:8px"><label>Week (Minggu–Sabtu)</label>${pmDashWkSel()}</div>`;
-  const ready = PMDP.wk === wk && PMDP.rows.length;
+  const selHtml = `<div class="field" style="margin-bottom:8px"><label>Week (Minggu–Sabtu)</label>${pmDashWkSel()}</div>`;
+  const err = pmDErr && pmDErr.k === y + '-' + wk ? pmDErr.msg : '';
+  const ready = PMDP.wk === wk && PMDP.y === y && PMDP.rows.length;
   if(!ready){
-    const msg = pmDBusy ? 'Memuat planning dan laporan Drive…' : (PMDP.wk === wk && PMDP.err ? '⚠ ' + pmE(PMDP.err) : `Planning Week ${wk} belum dimuat dari sheet. Tekan tombol di bawah.`);
-    return pmCard(title, sel + `<div class="hist-empty">${msg}</div><div style="margin-top:8px">${btn}</div>`);
+    const msg = pmDBusy ? 'Memuat planning dan laporan Drive…' : (err ? '⚠ ' + pmE(err) : `Planning Week ${wk} belum dimuat dari sheet. Tekan tombol di bawah.`);
+    return pmCard(title, selHtml + `<div class="hist-empty">${msg}</div><div style="margin-top:8px">${btn}</div>`);
   }
-  const formIn = pmWeek(PM.d.tgl) === wk, files = pmWCD.wk === wk ? pmWCD.files : {};
+  const wcOk = pmWCD.wk === wk && pmWCD.y === y, files = wcOk ? pmWCD.files : {};
+  const formIn = pmWeek(PM.d.tgl) === wk && pmWeekYear(PM.d.tgl) === y;
   const calc = pmPlanCalc(PMDP.rows, wk, files, formIn), agg = {}, order = [];
   PMDP.rows.forEach((r, i) => { const c = calc[i]; if(!c.ok) return; if(!agg[c.k]){ agg[c.k] = { plan: 0, cooked: 0, sisa: 0, n: 0 }; order.push(c.k); } const a = agg[c.k]; a.plan += c.plan; a.cooked += c.cooked; a.sisa += c.sisa; a.n++; });
   const ks = order.sort((a, b) => (agg[b].sisa > 1e-9) - (agg[a].sisa > 1e-9) || agg[b].sisa - agg[a].sisa);
   const T = ks.reduce((t, k) => ({ plan: t.plan + agg[k].plan, cooked: t.cooked + agg[k].cooked, sisa: t.sisa + agg[k].sisa }), { plan: 0, cooked: 0, sisa: 0 });
   const left = Object.keys(calc.left || {}).filter(k => calc.left[k] > 1e-9);
-  const nf = Object.keys(files).length;
+  const nf = Object.keys(files).length, old = Date.now() - (PMDP.ts || 0) > 6 * 3600e3;
   const rows = ks.map(k => { const a = agg[k], done = a.sisa <= 1e-9, pct = Math.min(100, a.plan ? a.cooked / a.plan * 100 : 0);
     return `<div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12.5px"><div style="width:52px">${pmProdChip(k)}</div><div style="flex:1"><div style="height:10px;background:var(--line);border-radius:6px;overflow:hidden"><div style="width:${pct}%;height:100%;background:${done ? 'var(--green)' : 'var(--cyan)'}"></div></div><div style="font-size:10.5px;color:var(--muted);margin-top:2px">dimasak ${pmBFmt(a.cooked)} dari ${pmBFmt(a.plan)} batch${a.n > 1 ? ' · ' + a.n + ' produk' : ''}</div></div><div style="min-width:74px;text-align:right;font-weight:700;color:${done ? 'var(--green)' : 'var(--cyan)'}">${done ? 'Done' : 'Sisa ' + pmBFmt(a.sisa)}</div></div>`; }).join('');
-  return pmCard(title, sel + rows
+  const status = `Terakhir dimuat ${pmTimeTxt(PMDP.ts)} (planning) · ${wcOk ? pmTimeTxt(pmWCD.ts) : '-'} (Drive)`
+    + (err ? ` · ⚠ gagal memperbarui: ${pmE(err)} — menampilkan data lama` : (old ? ' · data lama, tekan Muat' : ''));
+  return pmCard(title, selHtml + rows
     + `<div style="display:flex;justify-content:space-between;padding-top:6px;font-weight:700;border-top:1px solid var(--line);margin-top:4px"><span>Total sisa</span><span>${pmBFmt(T.sisa)} batch <span style="font-weight:400;color:var(--muted)">(dimasak ${pmBFmt(T.cooked)} / plan ${pmBFmt(T.plan)})</span></span></div>`
-    + (left.length ? `<div style="font-size:11px;color:var(--amber);margin-top:6px">⚠ Kode Masak tidak ada di planning: ${left.map(pmE).join(', ')}</div>` : '')
-    + `<div style="font-size:11px;color:var(--muted);margin-top:6px">Planning dari ${pmE(PMDP.tab)}. Dimasak = semua proses ber-tanggal ${pmE(rng || 'week ini')} (${formIn ? 'form Entry + ' : ''}log perangkat + ${nf} laporan Drive); kode disatukan tanpa angka ukuran.${pmDBusy ? ' · memuat…' : ''}</div><div style="margin-top:8px">${btn}</div>`);
+    + (left.length ? `<div style="font-size:11px;color:var(--amber);margin-top:6px">⚠ Kode Masak tidak ada di planning / melebihi plan: ${left.map(pmE).join(', ')}</div>` : '')
+    + `<div style="font-size:11px;color:var(--muted);margin-top:6px">Planning dari ${pmE(PMDP.tab)}. Dimasak = semua proses ber-tanggal ${pmE(rng || 'week ini')} (${formIn ? 'form Entry + ' : ''}log perangkat + ${nf} laporan Drive); kode disatukan tanpa angka ukuran.${pmDBusy ? ' · memuat…' : ''}</div>`
+    + `<div style="font-size:11px;color:${err || old ? 'var(--amber)' : 'var(--muted)'};margin-top:4px">${status}</div><div style="margin-top:8px">${btn}</div>`);
 }
 async function pmWeekCookLoad(force){
   if(pmWCBusy) return;
@@ -7772,10 +7876,10 @@ async function pmWeekCookLoad(force){
   if(!force && ((pmWC.wk === wk && Date.now() - pmWC.at < 300000) || Date.now() - pmWCLast < 60000)) return;
   pmWCBusy = true; pmWCLast = Date.now(); pmPlanLive();
   try{
-    const next = await pmFetchWeekFiles(wk, pmWC.wk === wk ? pmWC.files : {});
-    pmWC = { wk, at: Date.now(), files: next };
+    const next = await pmFetchWeekFiles(wk, {}, undefined, pmWeekYear(PM.d.tgl));
+    pmWC = { wk, at: Date.now(), ts: Date.now(), files: next }; pmWCErr = '';
     try{ localStorage.setItem('pm_wc_v2', JSON.stringify(pmWC)); }catch(e){}
-  }catch(e){ console.warn('pmWeekCookLoad', e); }
+  }catch(e){ console.warn('pmWeekCookLoad', e); pmWCErr = pmErrWhy(e); }
   finally{ pmWCBusy = false; pmPlanLive(); pmRenderDash(); }
 }
 function pmPlanMsg(h){ pmPlanInfo = h; const el = document.getElementById('pmPlanMsg'); if(el) el.innerHTML = h; }
@@ -7792,12 +7896,12 @@ async function pmLoadWkTabs(force, explicit){
   try{
     pmPlanMsg('Mengambil daftar week dari sheet Planning…');
     if(force || !accessToken) await getAccessToken();
-    if(!planTabs.length || explicit) planTabs = await planFetchTabs();   // klik tombol: ambil ulang daftar tab (tab week baru)
-    pmWkTabs = planTabs.map(t => ({ wk: planWeekNo(t), tab: t })).filter(x => x.wk > 0);
+    const yr = pmWeekYear(PM.d.tgl), tabs = await pmTabsFor(yr, !!explicit);   // klik tombol: ambil ulang daftar tab (tab week baru)
+    pmWkTabs = tabs.map(t => ({ wk: planWeekNo(t), tab: t })).filter(x => x.wk > 0); pmWkTabsYear = yr;
     pmFillWkSel();
-    pmPlanMsg(pmWkTabs.length ? `🟢 ${pmWkTabs.length} week ditemukan di sheet` : '⚠ Tidak ada tab week (W45, Week 45, …) di sheet Planning');
+    pmPlanMsg(pmWkTabs.length ? `🟢 ${pmWkTabs.length} week ditemukan di sheet ${yr}` : `⚠ Tidak ada tab week (W45, Week 45, …) di Sheet Planning ${yr}`);
     ok = pmWkTabs.length > 0;
-  }catch(e){ pmPlanMsg('🔴 ' + pmE(e && e.message ? e.message : 'Gagal mengambil daftar week') + ' — tekan “Muat dari sheet” untuk mencoba lagi'); }
+  }catch(e){ pmPlanMsg('🔴 ' + pmE(pmErrWhy(e)) + ' — tekan “Muat dari sheet” untuk mencoba lagi'); }
   finally{ pmWkBusy = false; }
   if(ok) await pmLoadPlanFromSheet(explicit ? false : true, true);   // otomatis salin produk + batch planning week terpilih
 }
@@ -7810,6 +7914,7 @@ async function pmPickWk(v){
 async function pmLoadPlanFromSheet(auto, skipTabs){
   if(pmWkBusy){ if(auto !== true) showStatus('Sedang memuat dari sheet… tunggu sebentar', 'info'); return; }
   if(auto !== true) showStatus('Memuat planning dari sheet…', 'info');
+  if(pmWkTabsYear && pmWkTabsYear !== pmWeekYear(PM.d.tgl)){ pmWkTabs = []; skipTabs = false; }   // tanggal pindah tahun: ambil tab sheet tahun itu
   try{
     if(!skipTabs && (!pmWkTabs.length || auto !== true)){ await pmLoadWkTabs(true, auto !== true); return; }   // pmLoadWkTabs lanjut memuat planning sendiri
     const wk = Number(pmWk()), t = pmWkTabs.find(x => x.wk === wk);
@@ -7821,7 +7926,7 @@ async function pmLoadPlanFromSheet(auto, skipTabs){
       return;
     }
     pmPlanMsg(`Mengambil planning ${pmE(t.tab)}…`);
-    const data = planParse(await planFetchValues(t.tab));
+    const data = planParse(await planFetchValues(t.tab, pmWeekYear(PM.d.tgl)));
     if(!data){ pmPlanMsg(`⚠ Format tab “${pmE(t.tab)}” tidak dikenali (header “Product Name” tidak ketemu)`); return; }
     const rows = data.items.map(x => ({ p: x.name, b: pmBatchTotal(x.batch), per: '', c: x.code || '', mk: '' })).filter(r => r.b);
     if(!rows.length){ pmPlanMsg(`⚠ Tab “${pmE(t.tab)}” tidak punya baris dengan batch planning`); return; }
@@ -7829,7 +7934,7 @@ async function pmLoadPlanFromSheet(auto, skipTabs){
     PM.plan = rows; PM.planSrc = t.tab; pmSave(); pmRender();
     pmPlanMsg(`🟢 ${rows.length} produk dari ${pmE(t.tab)} · ${new Date().toLocaleTimeString('id-ID')}`);
     pmWeekCookLoad(true); pmRenderDash();
-  }catch(e){ pmPlanMsg('🔴 ' + pmE(e && e.message ? e.message : 'Gagal memuat planning')); }
+  }catch(e){ pmPlanMsg('🔴 ' + pmE(pmErrWhy(e))); }
 }
 
 function pmMixHtml(){
@@ -7837,7 +7942,7 @@ function pmMixHtml(){
   const dl = id => ({ pmProd: [...new Set(PM.plan.map(r => pmBase(r.c)).filter(Boolean).concat(['CHS', 'PLS', 'STS', 'UMP', 'UMS', 'UMC', 'UMM', 'UMV', 'LFP', 'LFC', 'MCS', 'TKT', 'BLCS', 'RGG', 'Taro']))],
     pmDst: [...Array.from({ length: 40 }, (_, i) => 'ST ' + String(i + 1).padStart(2, '0')), ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => 'Silo 0' + n)] }[id]);
   let h = ['pmProd', 'pmDst'].map(id => `<datalist id="${id}">${dl(id).map(v => `<option value="${v}">`).join('')}</datalist>`).join('');
-  h += pmCard('🧪 Info Laporan Mixing', pmIn('Tanggal', 'd.tgl', d.tgl, { t: 'date' }) +
+  h += pmCard('🧪 Info Laporan Mixing', pmIn('Tanggal', 'd.tgl', d.tgl, { t: 'date' }) + '<div id="pmWkChip" style="font-size:12px;color:var(--cyan);margin:-2px 0 8px">' + pmWkChipHtml() + '</div>' +
     `<div class="row2"><div class="field"><label>Shift</label><select onchange="pmSet('d.shift',this.value,1)">${['Shift 1', 'Shift 2', 'Shift 3'].map(s => `<option ${d.shift === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
      <div class="field"><label>Group</label><select onchange="pmSet('d.grp',this.value)">${['A', 'B', 'C'].map(s => `<option ${d.grp === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>` +
     pmTa('Absensi (satu nama per baris)', 'd.absen', d.absen) + '<div id="pmLive" style="font-size:12px;color:var(--cyan);margin:8px 0"></div>' + pmBt('↻ Laporan baru (stock & planning tetap)', 'pmNew()'));
@@ -8139,6 +8244,18 @@ async function pmSaveDrive(){
     await getAccessToken();
     const folderId = await pmEnsureFolder();
     const name = pmFileName('json'), key = `${PM.d.tgl}|${PM.d.shift}|${PM.d.grp}`;
+    if(PM.plan.some(r => pmN(r.b) > 0)){   // cek Kode Masak / batch terhadap planning week ini (data Drive terbaru)
+      try{
+        showStatus('Memeriksa Kode Masak terhadap planning…', 'info');
+        const wkN = Number(pmWk());
+        pmWC = { wk: wkN, at: Date.now(), ts: Date.now(), files: await pmFetchWeekFiles(wkN, {}, undefined, pmWeekYear(PM.d.tgl)) };
+        const issues = pmPlanIssues(pmPlanCalc(), PM.plan, wkN);
+        if(issues.length){
+          const lines = issues.slice(0, 8).map(t => '• ' + t).join('\n'), more = issues.length > 8 ? `\n… dan ${issues.length - 8} temuan lain` : '';
+          if(!confirm(`⚠ Cek planning: ${issues.length} temuan\n\n${lines}${more}\n\nTetap simpan ke Drive?`)){ showStatus('Upload dibatalkan — periksa Kode Masak / batch dulu.', 'info'); return; }
+        }
+      }catch(e){ if(isNetErr(e)) throw e; console.warn('cek planning gagal', e); }
+    }
     showStatus('Memeriksa laporan yang sudah ada di Drive…', 'info');
     const existingId = await findFileInFolder(name, folderId);
     if(existingId && !pmSessionSaved.has(key)){
@@ -9817,7 +9934,7 @@ async function remApply(ask){
 
 /* --- Pengaturan (ketuk ikon pengguna di pojok atas) --- */
 /* --- Tentang: versi terpasang + riwayat perubahan (disalin dari README.md oleh scripts/inject-changelog.mjs saat rilis) --- */
-const APP_CHANGELOG = /*CHANGELOG_START*/[{"v":"1.4.17","t":"Perubahan 1.4.17","b":"**Halaman Tentang**\n- Pengaturan (ikon pengguna) -> tombol **Tentang & riwayat**: menampilkan versi terpasang (APK atau Web) dan **riwayat perubahan** semua versi. Versi terbaru terbuka, versi lama bisa dibuka satu per satu, dan versi yang sedang terpasang diberi tanda \"terpasang\".\n- Isinya diambil otomatis dari bagian `## Perubahan x.y.z` di README ini oleh `scripts/inject-changelog.mjs`, jadi cukup menulis README (tidak ada catatan ganda untuk dirawat). Skrip itu dijalankan workflow saat rilis.\n- Latar gelap jendela Pengaturan/Tentang kini mengikuti mode terang/gelap.\n\n**Pengecekan otomatis sebelum rilis (mencegah tombol mati dan salah hitung)**\n- `node scripts/check-handlers.mjs www/index.html`: memeriksa sintaks semua script dan memastikan setiap fungsi yang dipanggil tombol (`onclick`, `onchange`, dst., termasuk yang dilewatkan sebagai string seperti `pmBt('Label', 'fungsi()')`) sudah terdaftar di `Object.assign(window, {...})`. Bug tombol \"Muat dari sheet\", dropdown Weeks, dan \"Muat planning & Drive\" sebelumnya akan tertangkap di sini.\n- `node --test tests/logic.test.mjs`: 14 tes logika murni yang mengambil fungsi langsung dari `www/index.html`: week Minggu-Sabtu (termasuk pergantian tahun dan 53 week 2026), nama tab planning, batch planning, kode produk, hitung sisa masakan (hanya entry dalam rentang week), dan parser kode box (lot, Mc, PB, expire). Bila file ada di lokasi lain, set `APP_HTML=path/index.html`.\n- Keduanya tanpa dependensi (hanya Node 22) dan dijalankan workflow sebelum build APK; bila gagal, rilis berhenti."},{"v":"1.4.16","t":"Perubahan 1.4.16","b":"**Perbaikan tombol \"Muat dari sheet\" dan dropdown Weeks (Entry Proses, kartu Planning WIP)**\n- Tombol **Muat dari sheet** tidak terdaftar di `window`, sehingga ditekan pun tidak ada reaksi (error `pmLoadPlanFromSheet is not defined`). Sudah terdaftar.\n- Dropdown **Weeks (pilih dari sheet Planning)** juga tidak terdaftar (`pmPickWk`), jadi memilih week tidak memuat planning. Sudah diperbaiki.\n- Klik pertama setelah app dibuka sebelumnya hanya memuat daftar tab lalu berhenti dengan pesan \"Planning dari W48 (tekan Muat dari sheet untuk memperbarui)\" karena dianggap pemuatan otomatis. Kini klik tombol selalu **mengambil ulang daftar tab dan isi planning** dari sheet (termasuk tab week baru), lalu memuat ulang laporan Drive untuk perhitungan \"Dimasak\".\n- Ada pesan status saat memuat; bila pemuatan sebelumnya masih berjalan, muncul info \"Sedang memuat…\" (tidak diam lagi).\n- Catatan teknis: handler yang dipanggil lewat atribut `onclick` HTML wajib didaftarkan di `Object.assign(window, {...})` pada `www/index.html` karena script berjenis module."},{"v":"1.4.15","t":"Perubahan 1.4.15","b":"**Dashboard Proses: kartu \"Sisa masakan\" memakai week sendiri**\n- Sebelumnya kartu ini mengikuti **tanggal form Entry** (atau week yang dipilih manual di Entry). Bila tanggal form tertinggal di week lama, kartu menampilkan \"Planning dari W44\" padahal sudah W48.\n- Sekarang kartu punya **dropdown Week** sendiri. Bawaannya **Minggu ini** (week berjalan dari tanggal hari ini); week lain dipilih dari daftar tab sheet Planning untuk memantau week sebelumnya. Pilihan ini tidak mengubah form Entry.\n- Week dihitung **Minggu sampai Sabtu** (Week 48 2026 = 22-28 Nov). Judul kartu menampilkan rentang tanggalnya.\n- Entry yang dihitung \"dimasak\" hanya proses **ber-tanggal di dalam week terpilih**: laporan di Drive, log \"Input ke Dashboard\" di perangkat, dan form Entry bila tanggalnya di week itu. Entry di luar rentang tidak ikut dihitung.\n- Planning (batch per produk) dimuat dari tab week terpilih (mis. `W48`) di sheet Planning. Cache disimpan di HP; tombol **Muat planning & Drive** memuat ulang.\n- Perbaikan: tombol **Muat planning & Drive** sebelumnya tidak terdaftar sehingga tidak bereaksi saat ditekan."},{"v":"1.4.14","t":"Perubahan 1.4.14","b":"**Penyempurnaan tampilan**\n- **Teks contoh (placeholder)** di kolom isian, mis. `20 May 2027 L-240726-52A…`, `LASER`, `Contoh: LOT123`, kini sangat dipudarkan (opasitas 20%) dan dicetak miring di kedua mode supaya tidak terbaca seperti isian yang sudah terisi.\n- Status bar Android diterapkan ulang beberapa kali saat app dibuka dan saat kembali ke app, supaya ikon jam/baterai terbaca di mode terang."},{"v":"1.4.13","t":"Perubahan 1.4.13","b":"**Mode terang / gelap**\n- Pengaturan (ikon pengguna) -> baris **Tampilan** -> dropdown **Mode gelap / Mode terang**. **Mode gelap tetap bawaan** dan tampilannya tidak berubah.\n- Mode terang: latar putih kebiruan dengan aksen biru lembut, kartu putih berbayangan biru tipis, header gradasi putih ke biru muda, dan logo U-Track versi biru. Gaya futuristik (garis, pendar, kartu bersudut) tetap dipertahankan.\n- Pilihan disimpan per HP dan diterapkan sebelum halaman tampil (tanpa kedip saat app dibuka). Di APK, warna status bar Android dan `theme-color` browser ikut berganti.\n- Gambar yang dibuat untuk dibagikan (gambar laporan dan gambar grafik dashboard) tidak ikut berganti tema; hasil kiriman WhatsApp tetap sama.\n- Teknis: warna tema dipusatkan di variabel CSS pada `:root` (gelap) dan `html[data-theme=\"light\"]` (terang) di `www/index.html`. Warna baru sebaiknya memakai variabel itu (mis. `var(--panel)`, `var(--text)`, `var(--cyan)`), bukan kode hex langsung."},{"v":"1.4.12","t":"Perubahan 1.4.12","b":"**Riwayat Laporan (Dashboard Filling-DE): pencarian dan filter**\n- **Kolom cari** untuk tanggal, shift, group, no. DE, SKU, lot, PB, dan **kode box** (boleh utuh, mis. `L-261026-42B`, atau sebagian, mis. `PB 01664`, `42B`). Beberapa kata dianggap AND. Penulisan kode box dengan atau tanpa titik sama-sama dikenali.\n- **Filter**: bulan, shift, group, dan jenis file (Data .json, Teks .txt, Rekap/lainnya). Semua filter bisa digabung dengan kolom cari; tombol **Reset** membersihkan semuanya.\n- **Telusuri kode box**: hasil pencarian menampilkan DE, SKU, dan kode box yang cocok langsung di baris riwayat (maks. 4 baris per file). File .txt ikut muncul lewat file .json pasangannya.\n- **Indeks kode box**: isi semua file .json dibaca sekali dari Drive saat pencarian teks (3 huruf atau lebih) pertama kali dipakai, atau lewat tombol **Baca kode box semua riwayat**. Indeks disimpan di HP (maks. 600 file terbaru); berikutnya hanya file baru atau yang berubah yang dibaca ulang.\n- **Tandai hasil**: menandai semua hasil filter sekaligus (semua halaman) untuk Kirim Ditandai atau Hapus Ditandai. Password hapus tetap berlaku. Daftar tampil 10 riwayat per tahap.\n\n**Cek konflik kode box saat Simpan ke Drive**\n- Sebelum laporan diunggah, kode box (termasuk Kode Box Jam 00:00 dan produk lanjutan) diperiksa:\n  - No. Mc di kode box harus sama dengan No. DE-nya.\n  - Kunci kode box (tanggal L + No. Mc + huruf batch, mis. `261026-42B`) yang sama di form ini atau di laporan lain di Drive harus punya **PB, Expire, dan SKU yang sama**. Laporan Drive hanya dicek mulai tanggal lot paling awal.\n  - Format kode box yang tidak terbaca ikut diperingatkan.\n- Bila ada temuan, muncul daftar (maks. 8 baris) dengan pilihan **Tetap simpan** atau batal. Ini peringatan, bukan penolakan, dan tidak memakai password.\n- Lanjutan produksi antar shift dengan kode box yang sama tidak dianggap konflik selama PB, Expire, dan SKU sama.\n- Bila pemeriksaan gagal bukan karena koneksi, simpan tetap berjalan. Bila offline, laporan tetap masuk antrean \"Tertunda\" seperti biasa."},{"v":"1.4.8","t":"Perubahan 1.4.8","b":"Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).\n\n**Efisiensi: peringatan selisih total liter**\n- Peringatan \"Total liter hasil baca beda dengan Total di sheet\" kini menyebut selisihnya, arah selisih (hasil baca lebih besar atau lebih kecil dari sheet) beserta dugaan penyebabnya, dan menampilkan sampai 4 tanggal dengan selisih terbesar.\n- Bila angka \"Liter aktual\" berbeda dari hasil baca, peringatan menjelaskan bahwa Liter aktual hanya menjumlah nilai positif, dan menyebut total nilai minus yang ada di sheet.\n\n**Proses -> Planning WIP belum dimasak (terhubung ke sheet Planning)**\n- **Weeks jadi dropdown** dari tab-tab Week di sheet Planning (sheet yang sama dengan menu Planning), plus pilihan \"Otomatis (nomor week hari ini)\". Tombol **Muat dari sheet** memperbarui manual.\n- **Baris planning terisi otomatis** saat entry Proses dibuka dan saat week diganti: Produk = kolom E (Product Name), Batch planning = angka setelah garis miring di kolom I (Achivment (batch)), mis. `8.8/9` menjadi 9. Baris dengan batch 0 dilewati. Isian planning manual tidak ditimpa otomatis; aplikasi bertanya dulu bila Anda menekan Muat dari sheet.\n- **Kode Masak mengikuti planning, tanpa angka ukuran**: kolom Produk di tiap Masak menyarankan kode dari kolom Code di sheet **tanpa angka** (mis. `CHM`, `PLM`, `UMP`, `BJB`), karena resepnya sama untuk semua ukuran (CHM 200 = CHM 1000). Batch yang dimasak per kode mengurangi baris-baris planning berkode sama (CHM 125, CHM 200, CHM 250, …) secara berurutan sesuai urutan di sheet. Tiap baris punya kolom kecil **Kode Masak** yang bisa diubah manual bila kode di Masak berbeda dengan sheet (mis. CHS untuk CHM).\n- **Batch berkurang otomatis oleh Masak**: tiap baris menampilkan \"Plan · Dimasak · Sisa\" dan berubah langsung saat Masak diisi; sisa 0 tampil \"Done\". Teks laporan, Total kebutuhan fresh milk, dan dashboard memakai **sisa**.\n- **Dihitung selama satu week**: batch yang dimasak dijumlah dari form ini, log di HP ini, dan semua laporan Proses lain di week yang sama yang tersimpan di Drive (termasuk dari HP lain). Bila laporan yang sama ada di HP dan Drive, dipakai angka terbesar (tidak dijumlah dobel). Data Drive disegarkan paling sering sekali per 5 menit, juga saat tanggal/shift/group/week berubah dan setelah laporan tersimpan.\n- **Semua proses ikut** (milk, juice, tea, dll), bukan hanya Proses 1, 2, 10, 11. Total Produksi (liter) di teks laporan tetap hanya menghitung proses milk.\n- Kode Masak yang tidak cocok dengan planning ditandai peringatan di kartu planning.\n- **Dashboard Proses -> kartu \"Sisa masakan\"**: menampilkan sisa batch yang harus dimasak untuk week planning terpilih, **disatukan per kode tanpa angka ukuran** (CHM 125 + CHM 1000 = CHM). Tiap kode menampilkan bar progres, \"dimasak X dari Y batch\", dan sisa (atau Done), plus total sisa semua kode. Angka aktual selama satu week dari semua proses (form Entry + input Dashboard + laporan Drive). Tombol **Muat planning & Drive** memperbarui data; kartu juga dimuat otomatis saat Dashboard dibuka (bila sudah login).\n- **Batas week diubah menjadi Minggu-Sabtu** (Week 48 2026 = 22-28 Nov). Sebelumnya Sabtu-Jumat, sehingga hari Sabtu terhitung masuk week berikutnya. Berlaku untuk nomor week otomatis di Entry dan untuk penghitungan batch yang sudah dimasak.\n- Catatan: laporan shift sebelumnya baru ikut terhitung bila sudah tersimpan di Drive (atau sudah diinput ke Dashboard di HP yang sama). FM/batch (L) tidak terisi otomatis untuk nama produk dari sheet; isi sekali per produk dan akan diingat."},{"v":"1.4.4","t":"Perubahan 1.4.4","b":"**Sinkron Kode Box antar line (produk ke-2, ke-3, dst)**\n- PB, tanggal Lot (L-DD.MM.YY), Expire, dan huruf batch hanya disinkronkan antar mesin (line) yang **berbeda** dengan sterilizer sama, SKU sama, **dan urutan produk sama**: produk ke-2 dengan produk ke-2 line lain, ke-3 dengan ke-3, dan seterusnya.\n- Produk sebelumnya di mesin yang sama tidak ikut disinkronkan (ganti produk = batch baru). Produk ke-2 juga tidak lagi tertimpa Lot/PB milik produk ke-1 batch lama di line lain.\n- Mengganti Tipe Sterilizer di kartu utama kini juga menarik PB dan Lot untuk produk lanjutan di mesin itu.\n\n**Kode Box ikut shift sebelumnya**\n- Acuannya adalah **produk terakhir** yang diinput shift sebelumnya di mesin yang sama (produk ke-2/ke-3 bila ada ganti produk), bukan produk ke-1. Kode Box (PB, Lot, Expire, huruf batch) ikut hanya bila SKU produk terakhir itu sama dengan SKU di shift sekarang.\n- Tidak ikut bila SKU produk terakhir berbeda, atau produk terakhir sudah ada finish. Bila produk terakhir belum punya Kode Box, pencarian mundur ke shift sebelumnya lagi (maks. 3 shift). Status \"Jalan Baru\" dan Kode Box yang diketik manual tidak ditimpa.\n- **Shift 3 -> Shift 1**: Shift 1 mengambil **Kode Box Jam 00:00** Shift 3 bila SKU sama. Tidak ikut bila ada finish produk di atas jam 00:00 (keterangan/kategori downtime atau Info Start/Finish berjam 00:00-11:59; jam tidak terbaca dianggap di atas 00:00), atau akhir Shift 3 ada kata **\"CIP FC\"** (downtime terakhir menurut waktu, atau Info Start/Finish), karena produksi sudah berhenti. Finish sebelum jam 00:00 tidak menghalangi.\n\n**Kirim gambar laporan ke WhatsApp**\n- Tombol Kirim ke WhatsApp hanya mengirim gambar yang sedang dipilih (tab **Laporan** atau tab **Lampiran foto**), tidak lagi dua-duanya. Teks tombol dan nama file mengikuti pilihan itu (memuat tanggal, shift, lini, dan kelompok DE).\n- Resolusi gambar laporan dan lampiran naik dari 2x ke 3x (lebar 3072 px), otomatis turun minimal ke 2x bila gambar sangat panjang agar memori HP aman.\n- Catatan: WhatsApp tetap mengompres gambar yang dikirim sebagai foto. Agar benar-benar tanpa kompresi, kirim lewat **📎 -> Dokumen** setelah Unduh .png.\n\n**Draf saat app dibuka lagi**\n- Draf yang terakhir diubah **2 jam atau kurang**: muncul pilihan **Lanjutkan draf** atau **Halaman kosong (laporan baru)**. Dialog harus dijawab (tidak bisa ditutup dengan tap di luar) dan menunggu layar kunci tertutup. Memilih halaman kosong menghapus draf itu.\n- Draf **lebih dari 2 jam**: langsung terbuka laporan baru dan draf lama dihapus (sebelumnya dipulihkan sampai 14 jam).\n- Pengecualian: laporan yang masih **antre terkirim (offline)** dipulihkan otomatis tanpa bertanya selama **6 jam** terakhir, supaya data yang belum terkirim ke Drive tidak hilang."},{"v":"1.4.3","t":"Fitur 1.4.3","b":"- **Pintasan ikon app**: tekan lama ikon U-Track untuk langsung ke Filling-DE, Sterilizer, Proses, atau Planning.\n- **Pemeriksa akses Drive** (ikon pengguna -> Pengaturan -> Cek akses Drive): menampilkan pemilik dan siapa saja yang punya akses ke folder laporan, Rework Tracker, dan sheet yang dipakai app, dengan peringatan bila ada yang terbuka untuk umum (\"siapa saja dengan link\")."},{"v":"1.4.3","t":"Keamanan (1.4.3)","b":"Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.\n- **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).\n- **Token skrip DSP** dihapus dari kode. Isi sekali per perangkat di Pengaturan (ikon pengguna -> Token skrip DSP). Token itu sebelumnya tertulis di kode publik, jadi **sebaiknya diganti** dengan nilai baru di Apps Script (dan di Pengaturan tiap perangkat).\n- ID Google Sheet/Drive di kode bukan rahasia selama file-nya tidak dibuka untuk umum (app membacanya memakai login Google, bukan tautan umum). Pakai Cek akses Drive untuk memastikan.\n- Untuk menggantikan token bersama dengan verifikasi akun, app juga mengirim token login Google (`accessToken`) ke skrip DSP. Contoh pengecekan di `doPost` Apps Script:\n\n```js\nfunction whoIs(accessToken){\n  var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',\n    { headers: { Authorization: 'Bearer ' + accessToken }, muteHttpExceptions: true });\n  return r.getResponseCode() === 200 ? ((JSON.parse(r.getContentText()).user || {}).emailAddress || '') : '';\n}\n// di doPost(e): var body = JSON.parse(e.postData.contents);\nvar email = whoIs(body.accessToken);\nvar allowed = (PropertiesService.getScriptProperties().getProperty('ALLOWED_EMAILS') || '').split(',');\nif (allowed.indexOf(email) \u003c 0) return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'forbidden' })).setMimeType(ContentService.MimeType.JSON);\n```\n  Isi properti skrip `ALLOWED_EMAILS` dengan email yang boleh (pisahkan koma)."},{"v":"1.4","t":"Fitur 1.4","b":"- **Ikon notifikasi**: ikon kecil di bilah status berupa huruf U putih (Android hanya memakai bentuk), ikon besar di dalam notifikasi memakai ikon aplikasi berwarna. Notifikasi lama otomatis dijadwalkan ulang dengan ikon baru saat app dibuka.\n- **Antrean offline halaman lain**: selain Filling-DE, simpan **Proses** dan **Rework Tracker** yang gagal karena tidak ada koneksi ditandai \"Tertunda\" dan dikirim otomatis saat online (maks. 3 percobaan). Sterilizer, Proses, dan Planning sudah menyimpan isian di HP setiap berubah; Rework Tracker kini ikut punya draf (dipulihkan maks. 24 jam, hanya bila ada perubahan yang belum masuk Drive).\n- **Pengingat pintar**: notifikasi dijadwalkan untuk 4 hari ke depan dan hanya untuk shift yang laporannya belum tersimpan. Setelah laporan Filling-DE shift itu berhasil tersimpan (dalam 9 jam sebelum jam pengingat), pengingatnya dibatalkan. Jadwal diperbarui setiap app dibuka atau setelah menyimpan laporan."},{"v":"1.3","t":"Fitur 1.3","b":"- **Jejak audit**: tiap laporan mencatat siapa yang menyimpan (email Google / nama login). Riwayat Laporan menampilkan \"oleh ...\" dari data Google Drive, dan peringatan sebelum menimpa laporan yang sudah ada menyebut siapa dan kapan terakhir menyimpan.\n- **Kirim ke WhatsApp**: tombol langsung di teks laporan, gambar laporan, dan gambar efisiensi (membuka pilihan kontak/grup WhatsApp; gambar ikut terlampir).\n- **Foto di draf**: foto DE ikut tersimpan di draf otomatis (foto sudah dikompres otomatis ke 900 px saat dipilih/diambil).\n- **Kunci versi paket**: rilis berikutnya membuat `package-lock.json` otomatis dan menyimpannya di repo; build selanjutnya memakai `npm ci` sehingga versi paket selalu sama persis."},{"v":"1.2.2","t":"Perubahan 1.2.2","b":"- Semua kolom tanggal tampil **dd/mm/yyyy** (mis. 24/11/2026) di semua perangkat; isi data tetap yyyy-mm-dd sehingga file Drive tidak berubah."},{"v":"1.2.1","t":"Perubahan 1.2.1","b":"- App langsung terbuka tanpa login selama sudah pernah masuk (login tersimpan di HP). Kunci sidik jari hanya aktif bila dinyalakan sendiri di Pengaturan.\n- Mengganti **Group** otomatis mengganti operator mengikuti jadwal group baru (tanggal yang sama).\n- Lingkaran \"AD\" diganti ikon pengguna.\n- Pengaturan: sakelar baru untuk menimpa laporan dengan sidik jari / wajah saja."},{"v":"1.2","t":"Fitur 1.2","b":"**Login Google tanpa tab Chrome**\nApp memakai dialog login Google bawaan Android; token diperbarui diam-diam. Syarat satu kali di Google Cloud Console (proyek yang sama dengan Web client):\n1. Credentials -> Create credentials -> OAuth client ID -> **Android**.\n2. Package name: `com.utrack.app`. SHA-1: ambil dari **Summary** run workflow (bagian \"SHA-1 sertifikat\"). Simpan.\n3. Selesai, kode tidak perlu diubah. Kalau Android client belum ada, app otomatis memakai tab Chrome seperti sebelumnya.\nCatatan: app mengikuti satu akun Google per HP. Untuk ganti akun, cabut akses U-Track di pengaturan akun Google HP (Keamanan -> Akses pihak ketiga), lalu login lagi.\n\n**Pencatat error**\nError JavaScript dan crash aplikasi dicatat di HP. Buka Pengaturan (ikon pengguna) -> **Log error** -> **Bagikan log** untuk mengirim ke developer.\n\n**Firebase App Distribution** (opsional, memudahkan rekan menginstal)\n1. Firebase Console -> Project settings -> Your apps -> Add app -> Android, package `com.utrack.app`. Salin **App ID** (bentuk `1:123...:android:abc...`).\n2. Firebase Console -> App Distribution -> Get started -> Testers & Groups -> buat grup dengan alias `tim` dan tambahkan email rekan.\n3. Google Cloud Console -> IAM -> akun `firebase-adminsdk-...` -> tambahkan peran **Firebase App Distribution Admin**.\n4. GitHub: Settings -> Secrets and variables -> Actions -> secret `FIREBASE_APP_ID` berisi App ID tadi. (Opsional: variable `FIREBASE_DIST_GROUPS` bila alias grup bukan `tim`.)\nSetiap rilis, APK otomatis dikirim ke grup itu. Langkah ini dilewati bila secret `FIREBASE_APP_ID` kosong.\n\n**Dependabot + cek build**\n`.github/dependabot.yml` membuat pull request mingguan untuk Capacitor/plugin dan versi GitHub Actions. `.github/workflows/build-check.yml` menjalankan build percobaan di tiap pull request sehingga pembaruan yang merusak ketahuan sebelum digabung. Menggabungkan pull request tidak merilis apa pun; rilis tetap lewat workflow Build & Release."},{"v":"1.1","t":"Fitur 1.1","b":"- **Batasan akun Google**: daftar `AUTH_GOOGLE_ALLOWED` di `www/index.html` berisi hash email yang boleh masuk lewat tombol Google (sudah diisi 2 email pemilik). Tambah email lain lewat `tools/buat-hash.html` bagian bawah. Login username/password tetap sebagai cadangan.\n- **Draf otomatis**: isian Entry disimpan di HP tiap beberapa detik (tanpa foto) dan dipulihkan bila app tertutup (batas waktu dan pilihan halaman kosong: lihat Perubahan 1.4.4). Dihapus setelah berhasil tersimpan di Drive.\n- **Antrean offline**: bila Save gagal karena tidak ada koneksi, laporan ditandai \"Tertunda\" dan dikirim otomatis saat online/app dibuka lagi (maks. 3 percobaan).\n- **Sidik jari / wajah** (Pengaturan, ketuk ikon pengguna di pojok atas): dua sakelar terpisah, keduanya mati secara bawaan. **Kunci app** meminta sidik jari/wajah saat app dibuka dan setelah ditinggal 5 menit; **Timpa laporan** memakai sidik jari/wajah (tanpa password) saat laporan yang sama sudah ada.\n- **Pengingat shift**: notifikasi harian per shift di Pengaturan; jam bisa diubah (bawaan 13:30, 21:30, 05:30)."}]/*CHANGELOG_END*/;
+const APP_CHANGELOG = /*CHANGELOG_START*/[{"v":"1.4.18","t":"Perubahan 1.4.18","b":"**Sheet Planning per tahun (siap 2027)**\n- Pengaturan kini punya baris **Sheet Planning 2027** (tahun depan): tempel link atau ID Google Sheet-nya, tersimpan di HP itu. Tidak perlu menunggu update app. Bila sheet tahun berjalan belum ada di kode, barisnya juga muncul.\n- Planning di Entry dan Dashboard Proses memakai sheet **tahun dari week-nya** (pergantian tahun diatur: Minggu 3 Jan 2027 = Week 1 tahun 2027, sedangkan Week 53 2026 tetap di sheet 2026). Halaman Planning memilih tahun berjalan otomatis.\n- **Pengingat** mulai 15 Nov bila sheet tahun depan belum diisi (sekali per hari). Master SKU dan Cek akses Drive ikut memakai sheet tahun berjalan / semua tahun yang ada.\n- Bila sheet tahun itu belum diisi, pesan error menyebut tahunnya dan menunjuk ke Pengaturan.\n\n**Tanggal form Entry Proses dan week aktif**\n- Di bawah kolom Tanggal ada **chip Week aktif** (mis. \"Week 48 · 22 Nov – 28 Nov\"). Bila tanggal bukan hari ini muncul tanda \"bukan hari ini\" dan tombol **Pakai hari ini**.\n- Sekali per sesi, saat tab Entry Proses dibuka dan tanggal draft tertinggal, muncul pertanyaan **Pakai tanggal hari ini?** (isi draft tetap dipertahankan).\n- Mengganti tanggal ke week lain kini ikut **memuat ulang planning** week itu (sebelumnya planning week lama tetap terpakai).\n\n**Status muat yang jelas**\n- Dashboard Proses menampilkan \"Terakhir dimuat 14:23 (planning) · 14:23 (Drive)\". Bila gagal memperbarui, data lama tetap tampil dengan peringatan dan **penyebab yang bisa dibaca**: tidak ada koneksi, sesi Google habis, tidak punya akses, sheet/tab tidak ditemukan, kuota penuh. Data lebih dari 6 jam diberi tanda \"data lama\".\n- Form Entry menampilkan waktu muat laporan Drive dan penyebab bila gagal. Error HTTP dari Google kini menyertakan kode status (dipakai untuk penyebab di atas).\n\n**Validasi planning saat simpan laporan Proses**\n- Sebelum diunggah, laporan dicek terhadap planning week-nya (dengan data Drive terbaru): **Kode Masak yang tidak ada di planning**, **total dimasak melebihi plan** (selisih batch), dan **aktivitas Masak tanpa nama produk**. Temuan tampil sebagai daftar dengan pilihan **Tetap simpan** atau batal; tidak memakai password. Bila planning belum dimuat, pengecekan dilewati.\n\n**Satu pembaca data Drive**\n- Indeks kode box Filling-DE dan cache laporan Proses per week kini memakai **satu pembaca bersama** (`djRead`): 4 unduhan paralel, cache per file (id + waktu ubah) di HP, hanya file baru/berubah yang diunduh, gangguan koneksi dibedakan dari file rusak. Indeks kode box lama dibersihkan dan dibangun ulang otomatis sekali.\n\n**Pengecekan otomatis bertambah**\n- `scripts/check-handlers.mjs` kini juga menandai **fungsi yang dipanggil tetapi tidak ada definisinya** (mis. terhapus saat kode ditulis ulang).\n- `tests/logic.test.mjs`: 24 tes (tahun-week dan Week 53/1, pemilihan tanggal per week-year, ID sheet dari link, penyebab gagal, temuan planning, dan pembaca Drive bersama)."},{"v":"1.4.17","t":"Perubahan 1.4.17","b":"**Halaman Tentang**\n- Pengaturan (ikon pengguna) -> tombol **Tentang & riwayat**: menampilkan versi terpasang (APK atau Web) dan **riwayat perubahan** semua versi. Versi terbaru terbuka, versi lama bisa dibuka satu per satu, dan versi yang sedang terpasang diberi tanda \"terpasang\".\n- Isinya diambil otomatis dari bagian `## Perubahan x.y.z` di README ini oleh `scripts/inject-changelog.mjs`, jadi cukup menulis README (tidak ada catatan ganda untuk dirawat). Skrip itu dijalankan workflow saat rilis.\n- Latar gelap jendela Pengaturan/Tentang kini mengikuti mode terang/gelap.\n\n**Pengecekan otomatis sebelum rilis (mencegah tombol mati dan salah hitung)**\n- `node scripts/check-handlers.mjs www/index.html`: memeriksa sintaks semua script dan memastikan setiap fungsi yang dipanggil tombol (`onclick`, `onchange`, dst., termasuk yang dilewatkan sebagai string seperti `pmBt('Label', 'fungsi()')`) sudah terdaftar di `Object.assign(window, {...})`. Bug tombol \"Muat dari sheet\", dropdown Weeks, dan \"Muat planning & Drive\" sebelumnya akan tertangkap di sini.\n- `node --test tests/logic.test.mjs`: 14 tes logika murni yang mengambil fungsi langsung dari `www/index.html`: week Minggu-Sabtu (termasuk pergantian tahun dan 53 week 2026), nama tab planning, batch planning, kode produk, hitung sisa masakan (hanya entry dalam rentang week), dan parser kode box (lot, Mc, PB, expire). Bila file ada di lokasi lain, set `APP_HTML=path/index.html`.\n- Keduanya tanpa dependensi (hanya Node 22) dan dijalankan workflow sebelum build APK; bila gagal, rilis berhenti."},{"v":"1.4.16","t":"Perubahan 1.4.16","b":"**Perbaikan tombol \"Muat dari sheet\" dan dropdown Weeks (Entry Proses, kartu Planning WIP)**\n- Tombol **Muat dari sheet** tidak terdaftar di `window`, sehingga ditekan pun tidak ada reaksi (error `pmLoadPlanFromSheet is not defined`). Sudah terdaftar.\n- Dropdown **Weeks (pilih dari sheet Planning)** juga tidak terdaftar (`pmPickWk`), jadi memilih week tidak memuat planning. Sudah diperbaiki.\n- Klik pertama setelah app dibuka sebelumnya hanya memuat daftar tab lalu berhenti dengan pesan \"Planning dari W48 (tekan Muat dari sheet untuk memperbarui)\" karena dianggap pemuatan otomatis. Kini klik tombol selalu **mengambil ulang daftar tab dan isi planning** dari sheet (termasuk tab week baru), lalu memuat ulang laporan Drive untuk perhitungan \"Dimasak\".\n- Ada pesan status saat memuat; bila pemuatan sebelumnya masih berjalan, muncul info \"Sedang memuat…\" (tidak diam lagi).\n- Catatan teknis: handler yang dipanggil lewat atribut `onclick` HTML wajib didaftarkan di `Object.assign(window, {...})` pada `www/index.html` karena script berjenis module."},{"v":"1.4.15","t":"Perubahan 1.4.15","b":"**Dashboard Proses: kartu \"Sisa masakan\" memakai week sendiri**\n- Sebelumnya kartu ini mengikuti **tanggal form Entry** (atau week yang dipilih manual di Entry). Bila tanggal form tertinggal di week lama, kartu menampilkan \"Planning dari W44\" padahal sudah W48.\n- Sekarang kartu punya **dropdown Week** sendiri. Bawaannya **Minggu ini** (week berjalan dari tanggal hari ini); week lain dipilih dari daftar tab sheet Planning untuk memantau week sebelumnya. Pilihan ini tidak mengubah form Entry.\n- Week dihitung **Minggu sampai Sabtu** (Week 48 2026 = 22-28 Nov). Judul kartu menampilkan rentang tanggalnya.\n- Entry yang dihitung \"dimasak\" hanya proses **ber-tanggal di dalam week terpilih**: laporan di Drive, log \"Input ke Dashboard\" di perangkat, dan form Entry bila tanggalnya di week itu. Entry di luar rentang tidak ikut dihitung.\n- Planning (batch per produk) dimuat dari tab week terpilih (mis. `W48`) di sheet Planning. Cache disimpan di HP; tombol **Muat planning & Drive** memuat ulang.\n- Perbaikan: tombol **Muat planning & Drive** sebelumnya tidak terdaftar sehingga tidak bereaksi saat ditekan."},{"v":"1.4.14","t":"Perubahan 1.4.14","b":"**Penyempurnaan tampilan**\n- **Teks contoh (placeholder)** di kolom isian, mis. `20 May 2027 L-240726-52A…`, `LASER`, `Contoh: LOT123`, kini sangat dipudarkan (opasitas 20%) dan dicetak miring di kedua mode supaya tidak terbaca seperti isian yang sudah terisi.\n- Status bar Android diterapkan ulang beberapa kali saat app dibuka dan saat kembali ke app, supaya ikon jam/baterai terbaca di mode terang."},{"v":"1.4.13","t":"Perubahan 1.4.13","b":"**Mode terang / gelap**\n- Pengaturan (ikon pengguna) -> baris **Tampilan** -> dropdown **Mode gelap / Mode terang**. **Mode gelap tetap bawaan** dan tampilannya tidak berubah.\n- Mode terang: latar putih kebiruan dengan aksen biru lembut, kartu putih berbayangan biru tipis, header gradasi putih ke biru muda, dan logo U-Track versi biru. Gaya futuristik (garis, pendar, kartu bersudut) tetap dipertahankan.\n- Pilihan disimpan per HP dan diterapkan sebelum halaman tampil (tanpa kedip saat app dibuka). Di APK, warna status bar Android dan `theme-color` browser ikut berganti.\n- Gambar yang dibuat untuk dibagikan (gambar laporan dan gambar grafik dashboard) tidak ikut berganti tema; hasil kiriman WhatsApp tetap sama.\n- Teknis: warna tema dipusatkan di variabel CSS pada `:root` (gelap) dan `html[data-theme=\"light\"]` (terang) di `www/index.html`. Warna baru sebaiknya memakai variabel itu (mis. `var(--panel)`, `var(--text)`, `var(--cyan)`), bukan kode hex langsung."},{"v":"1.4.12","t":"Perubahan 1.4.12","b":"**Riwayat Laporan (Dashboard Filling-DE): pencarian dan filter**\n- **Kolom cari** untuk tanggal, shift, group, no. DE, SKU, lot, PB, dan **kode box** (boleh utuh, mis. `L-261026-42B`, atau sebagian, mis. `PB 01664`, `42B`). Beberapa kata dianggap AND. Penulisan kode box dengan atau tanpa titik sama-sama dikenali.\n- **Filter**: bulan, shift, group, dan jenis file (Data .json, Teks .txt, Rekap/lainnya). Semua filter bisa digabung dengan kolom cari; tombol **Reset** membersihkan semuanya.\n- **Telusuri kode box**: hasil pencarian menampilkan DE, SKU, dan kode box yang cocok langsung di baris riwayat (maks. 4 baris per file). File .txt ikut muncul lewat file .json pasangannya.\n- **Indeks kode box**: isi semua file .json dibaca sekali dari Drive saat pencarian teks (3 huruf atau lebih) pertama kali dipakai, atau lewat tombol **Baca kode box semua riwayat**. Indeks disimpan di HP (maks. 600 file terbaru); berikutnya hanya file baru atau yang berubah yang dibaca ulang.\n- **Tandai hasil**: menandai semua hasil filter sekaligus (semua halaman) untuk Kirim Ditandai atau Hapus Ditandai. Password hapus tetap berlaku. Daftar tampil 10 riwayat per tahap.\n\n**Cek konflik kode box saat Simpan ke Drive**\n- Sebelum laporan diunggah, kode box (termasuk Kode Box Jam 00:00 dan produk lanjutan) diperiksa:\n  - No. Mc di kode box harus sama dengan No. DE-nya.\n  - Kunci kode box (tanggal L + No. Mc + huruf batch, mis. `261026-42B`) yang sama di form ini atau di laporan lain di Drive harus punya **PB, Expire, dan SKU yang sama**. Laporan Drive hanya dicek mulai tanggal lot paling awal.\n  - Format kode box yang tidak terbaca ikut diperingatkan.\n- Bila ada temuan, muncul daftar (maks. 8 baris) dengan pilihan **Tetap simpan** atau batal. Ini peringatan, bukan penolakan, dan tidak memakai password.\n- Lanjutan produksi antar shift dengan kode box yang sama tidak dianggap konflik selama PB, Expire, dan SKU sama.\n- Bila pemeriksaan gagal bukan karena koneksi, simpan tetap berjalan. Bila offline, laporan tetap masuk antrean \"Tertunda\" seperti biasa."},{"v":"1.4.8","t":"Perubahan 1.4.8","b":"Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).\n\n**Efisiensi: peringatan selisih total liter**\n- Peringatan \"Total liter hasil baca beda dengan Total di sheet\" kini menyebut selisihnya, arah selisih (hasil baca lebih besar atau lebih kecil dari sheet) beserta dugaan penyebabnya, dan menampilkan sampai 4 tanggal dengan selisih terbesar.\n- Bila angka \"Liter aktual\" berbeda dari hasil baca, peringatan menjelaskan bahwa Liter aktual hanya menjumlah nilai positif, dan menyebut total nilai minus yang ada di sheet.\n\n**Proses -> Planning WIP belum dimasak (terhubung ke sheet Planning)**\n- **Weeks jadi dropdown** dari tab-tab Week di sheet Planning (sheet yang sama dengan menu Planning), plus pilihan \"Otomatis (nomor week hari ini)\". Tombol **Muat dari sheet** memperbarui manual.\n- **Baris planning terisi otomatis** saat entry Proses dibuka dan saat week diganti: Produk = kolom E (Product Name), Batch planning = angka setelah garis miring di kolom I (Achivment (batch)), mis. `8.8/9` menjadi 9. Baris dengan batch 0 dilewati. Isian planning manual tidak ditimpa otomatis; aplikasi bertanya dulu bila Anda menekan Muat dari sheet.\n- **Kode Masak mengikuti planning, tanpa angka ukuran**: kolom Produk di tiap Masak menyarankan kode dari kolom Code di sheet **tanpa angka** (mis. `CHM`, `PLM`, `UMP`, `BJB`), karena resepnya sama untuk semua ukuran (CHM 200 = CHM 1000). Batch yang dimasak per kode mengurangi baris-baris planning berkode sama (CHM 125, CHM 200, CHM 250, …) secara berurutan sesuai urutan di sheet. Tiap baris punya kolom kecil **Kode Masak** yang bisa diubah manual bila kode di Masak berbeda dengan sheet (mis. CHS untuk CHM).\n- **Batch berkurang otomatis oleh Masak**: tiap baris menampilkan \"Plan · Dimasak · Sisa\" dan berubah langsung saat Masak diisi; sisa 0 tampil \"Done\". Teks laporan, Total kebutuhan fresh milk, dan dashboard memakai **sisa**.\n- **Dihitung selama satu week**: batch yang dimasak dijumlah dari form ini, log di HP ini, dan semua laporan Proses lain di week yang sama yang tersimpan di Drive (termasuk dari HP lain). Bila laporan yang sama ada di HP dan Drive, dipakai angka terbesar (tidak dijumlah dobel). Data Drive disegarkan paling sering sekali per 5 menit, juga saat tanggal/shift/group/week berubah dan setelah laporan tersimpan.\n- **Semua proses ikut** (milk, juice, tea, dll), bukan hanya Proses 1, 2, 10, 11. Total Produksi (liter) di teks laporan tetap hanya menghitung proses milk.\n- Kode Masak yang tidak cocok dengan planning ditandai peringatan di kartu planning.\n- **Dashboard Proses -> kartu \"Sisa masakan\"**: menampilkan sisa batch yang harus dimasak untuk week planning terpilih, **disatukan per kode tanpa angka ukuran** (CHM 125 + CHM 1000 = CHM). Tiap kode menampilkan bar progres, \"dimasak X dari Y batch\", dan sisa (atau Done), plus total sisa semua kode. Angka aktual selama satu week dari semua proses (form Entry + input Dashboard + laporan Drive). Tombol **Muat planning & Drive** memperbarui data; kartu juga dimuat otomatis saat Dashboard dibuka (bila sudah login).\n- **Batas week diubah menjadi Minggu-Sabtu** (Week 48 2026 = 22-28 Nov). Sebelumnya Sabtu-Jumat, sehingga hari Sabtu terhitung masuk week berikutnya. Berlaku untuk nomor week otomatis di Entry dan untuk penghitungan batch yang sudah dimasak.\n- Catatan: laporan shift sebelumnya baru ikut terhitung bila sudah tersimpan di Drive (atau sudah diinput ke Dashboard di HP yang sama). FM/batch (L) tidak terisi otomatis untuk nama produk dari sheet; isi sekali per produk dan akan diingat."},{"v":"1.4.4","t":"Perubahan 1.4.4","b":"**Sinkron Kode Box antar line (produk ke-2, ke-3, dst)**\n- PB, tanggal Lot (L-DD.MM.YY), Expire, dan huruf batch hanya disinkronkan antar mesin (line) yang **berbeda** dengan sterilizer sama, SKU sama, **dan urutan produk sama**: produk ke-2 dengan produk ke-2 line lain, ke-3 dengan ke-3, dan seterusnya.\n- Produk sebelumnya di mesin yang sama tidak ikut disinkronkan (ganti produk = batch baru). Produk ke-2 juga tidak lagi tertimpa Lot/PB milik produk ke-1 batch lama di line lain.\n- Mengganti Tipe Sterilizer di kartu utama kini juga menarik PB dan Lot untuk produk lanjutan di mesin itu.\n\n**Kode Box ikut shift sebelumnya**\n- Acuannya adalah **produk terakhir** yang diinput shift sebelumnya di mesin yang sama (produk ke-2/ke-3 bila ada ganti produk), bukan produk ke-1. Kode Box (PB, Lot, Expire, huruf batch) ikut hanya bila SKU produk terakhir itu sama dengan SKU di shift sekarang.\n- Tidak ikut bila SKU produk terakhir berbeda, atau produk terakhir sudah ada finish. Bila produk terakhir belum punya Kode Box, pencarian mundur ke shift sebelumnya lagi (maks. 3 shift). Status \"Jalan Baru\" dan Kode Box yang diketik manual tidak ditimpa.\n- **Shift 3 -> Shift 1**: Shift 1 mengambil **Kode Box Jam 00:00** Shift 3 bila SKU sama. Tidak ikut bila ada finish produk di atas jam 00:00 (keterangan/kategori downtime atau Info Start/Finish berjam 00:00-11:59; jam tidak terbaca dianggap di atas 00:00), atau akhir Shift 3 ada kata **\"CIP FC\"** (downtime terakhir menurut waktu, atau Info Start/Finish), karena produksi sudah berhenti. Finish sebelum jam 00:00 tidak menghalangi.\n\n**Kirim gambar laporan ke WhatsApp**\n- Tombol Kirim ke WhatsApp hanya mengirim gambar yang sedang dipilih (tab **Laporan** atau tab **Lampiran foto**), tidak lagi dua-duanya. Teks tombol dan nama file mengikuti pilihan itu (memuat tanggal, shift, lini, dan kelompok DE).\n- Resolusi gambar laporan dan lampiran naik dari 2x ke 3x (lebar 3072 px), otomatis turun minimal ke 2x bila gambar sangat panjang agar memori HP aman.\n- Catatan: WhatsApp tetap mengompres gambar yang dikirim sebagai foto. Agar benar-benar tanpa kompresi, kirim lewat **📎 -> Dokumen** setelah Unduh .png.\n\n**Draf saat app dibuka lagi**\n- Draf yang terakhir diubah **2 jam atau kurang**: muncul pilihan **Lanjutkan draf** atau **Halaman kosong (laporan baru)**. Dialog harus dijawab (tidak bisa ditutup dengan tap di luar) dan menunggu layar kunci tertutup. Memilih halaman kosong menghapus draf itu.\n- Draf **lebih dari 2 jam**: langsung terbuka laporan baru dan draf lama dihapus (sebelumnya dipulihkan sampai 14 jam).\n- Pengecualian: laporan yang masih **antre terkirim (offline)** dipulihkan otomatis tanpa bertanya selama **6 jam** terakhir, supaya data yang belum terkirim ke Drive tidak hilang."},{"v":"1.4.3","t":"Fitur 1.4.3","b":"- **Pintasan ikon app**: tekan lama ikon U-Track untuk langsung ke Filling-DE, Sterilizer, Proses, atau Planning.\n- **Pemeriksa akses Drive** (ikon pengguna -> Pengaturan -> Cek akses Drive): menampilkan pemilik dan siapa saja yang punya akses ke folder laporan, Rework Tracker, dan sheet yang dipakai app, dengan peringatan bila ada yang terbuka untuk umum (\"siapa saja dengan link\")."},{"v":"1.4.3","t":"Keamanan (1.4.3)","b":"Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.\n- **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).\n- **Token skrip DSP** dihapus dari kode. Isi sekali per perangkat di Pengaturan (ikon pengguna -> Token skrip DSP). Token itu sebelumnya tertulis di kode publik, jadi **sebaiknya diganti** dengan nilai baru di Apps Script (dan di Pengaturan tiap perangkat).\n- ID Google Sheet/Drive di kode bukan rahasia selama file-nya tidak dibuka untuk umum (app membacanya memakai login Google, bukan tautan umum). Pakai Cek akses Drive untuk memastikan.\n- Untuk menggantikan token bersama dengan verifikasi akun, app juga mengirim token login Google (`accessToken`) ke skrip DSP. Contoh pengecekan di `doPost` Apps Script:\n\n```js\nfunction whoIs(accessToken){\n  var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',\n    { headers: { Authorization: 'Bearer ' + accessToken }, muteHttpExceptions: true });\n  return r.getResponseCode() === 200 ? ((JSON.parse(r.getContentText()).user || {}).emailAddress || '') : '';\n}\n// di doPost(e): var body = JSON.parse(e.postData.contents);\nvar email = whoIs(body.accessToken);\nvar allowed = (PropertiesService.getScriptProperties().getProperty('ALLOWED_EMAILS') || '').split(',');\nif (allowed.indexOf(email) \u003c 0) return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'forbidden' })).setMimeType(ContentService.MimeType.JSON);\n```\n  Isi properti skrip `ALLOWED_EMAILS` dengan email yang boleh (pisahkan koma)."},{"v":"1.4","t":"Fitur 1.4","b":"- **Ikon notifikasi**: ikon kecil di bilah status berupa huruf U putih (Android hanya memakai bentuk), ikon besar di dalam notifikasi memakai ikon aplikasi berwarna. Notifikasi lama otomatis dijadwalkan ulang dengan ikon baru saat app dibuka.\n- **Antrean offline halaman lain**: selain Filling-DE, simpan **Proses** dan **Rework Tracker** yang gagal karena tidak ada koneksi ditandai \"Tertunda\" dan dikirim otomatis saat online (maks. 3 percobaan). Sterilizer, Proses, dan Planning sudah menyimpan isian di HP setiap berubah; Rework Tracker kini ikut punya draf (dipulihkan maks. 24 jam, hanya bila ada perubahan yang belum masuk Drive).\n- **Pengingat pintar**: notifikasi dijadwalkan untuk 4 hari ke depan dan hanya untuk shift yang laporannya belum tersimpan. Setelah laporan Filling-DE shift itu berhasil tersimpan (dalam 9 jam sebelum jam pengingat), pengingatnya dibatalkan. Jadwal diperbarui setiap app dibuka atau setelah menyimpan laporan."},{"v":"1.3","t":"Fitur 1.3","b":"- **Jejak audit**: tiap laporan mencatat siapa yang menyimpan (email Google / nama login). Riwayat Laporan menampilkan \"oleh ...\" dari data Google Drive, dan peringatan sebelum menimpa laporan yang sudah ada menyebut siapa dan kapan terakhir menyimpan.\n- **Kirim ke WhatsApp**: tombol langsung di teks laporan, gambar laporan, dan gambar efisiensi (membuka pilihan kontak/grup WhatsApp; gambar ikut terlampir).\n- **Foto di draf**: foto DE ikut tersimpan di draf otomatis (foto sudah dikompres otomatis ke 900 px saat dipilih/diambil).\n- **Kunci versi paket**: rilis berikutnya membuat `package-lock.json` otomatis dan menyimpannya di repo; build selanjutnya memakai `npm ci` sehingga versi paket selalu sama persis."},{"v":"1.2.2","t":"Perubahan 1.2.2","b":"- Semua kolom tanggal tampil **dd/mm/yyyy** (mis. 24/11/2026) di semua perangkat; isi data tetap yyyy-mm-dd sehingga file Drive tidak berubah."},{"v":"1.2.1","t":"Perubahan 1.2.1","b":"- App langsung terbuka tanpa login selama sudah pernah masuk (login tersimpan di HP). Kunci sidik jari hanya aktif bila dinyalakan sendiri di Pengaturan.\n- Mengganti **Group** otomatis mengganti operator mengikuti jadwal group baru (tanggal yang sama).\n- Lingkaran \"AD\" diganti ikon pengguna.\n- Pengaturan: sakelar baru untuk menimpa laporan dengan sidik jari / wajah saja."},{"v":"1.2","t":"Fitur 1.2","b":"**Login Google tanpa tab Chrome**\nApp memakai dialog login Google bawaan Android; token diperbarui diam-diam. Syarat satu kali di Google Cloud Console (proyek yang sama dengan Web client):\n1. Credentials -> Create credentials -> OAuth client ID -> **Android**.\n2. Package name: `com.utrack.app`. SHA-1: ambil dari **Summary** run workflow (bagian \"SHA-1 sertifikat\"). Simpan.\n3. Selesai, kode tidak perlu diubah. Kalau Android client belum ada, app otomatis memakai tab Chrome seperti sebelumnya.\nCatatan: app mengikuti satu akun Google per HP. Untuk ganti akun, cabut akses U-Track di pengaturan akun Google HP (Keamanan -> Akses pihak ketiga), lalu login lagi.\n\n**Pencatat error**\nError JavaScript dan crash aplikasi dicatat di HP. Buka Pengaturan (ikon pengguna) -> **Log error** -> **Bagikan log** untuk mengirim ke developer.\n\n**Firebase App Distribution** (opsional, memudahkan rekan menginstal)\n1. Firebase Console -> Project settings -> Your apps -> Add app -> Android, package `com.utrack.app`. Salin **App ID** (bentuk `1:123...:android:abc...`).\n2. Firebase Console -> App Distribution -> Get started -> Testers & Groups -> buat grup dengan alias `tim` dan tambahkan email rekan.\n3. Google Cloud Console -> IAM -> akun `firebase-adminsdk-...` -> tambahkan peran **Firebase App Distribution Admin**.\n4. GitHub: Settings -> Secrets and variables -> Actions -> secret `FIREBASE_APP_ID` berisi App ID tadi. (Opsional: variable `FIREBASE_DIST_GROUPS` bila alias grup bukan `tim`.)\nSetiap rilis, APK otomatis dikirim ke grup itu. Langkah ini dilewati bila secret `FIREBASE_APP_ID` kosong.\n\n**Dependabot + cek build**\n`.github/dependabot.yml` membuat pull request mingguan untuk Capacitor/plugin dan versi GitHub Actions. `.github/workflows/build-check.yml` menjalankan build percobaan di tiap pull request sehingga pembaruan yang merusak ketahuan sebelum digabung. Menggabungkan pull request tidak merilis apa pun; rilis tetap lewat workflow Build & Release."},{"v":"1.1","t":"Fitur 1.1","b":"- **Batasan akun Google**: daftar `AUTH_GOOGLE_ALLOWED` di `www/index.html` berisi hash email yang boleh masuk lewat tombol Google (sudah diisi 2 email pemilik). Tambah email lain lewat `tools/buat-hash.html` bagian bawah. Login username/password tetap sebagai cadangan.\n- **Draf otomatis**: isian Entry disimpan di HP tiap beberapa detik (tanpa foto) dan dipulihkan bila app tertutup (batas waktu dan pilihan halaman kosong: lihat Perubahan 1.4.4). Dihapus setelah berhasil tersimpan di Drive.\n- **Antrean offline**: bila Save gagal karena tidak ada koneksi, laporan ditandai \"Tertunda\" dan dikirim otomatis saat online/app dibuka lagi (maks. 3 percobaan).\n- **Sidik jari / wajah** (Pengaturan, ketuk ikon pengguna di pojok atas): dua sakelar terpisah, keduanya mati secara bawaan. **Kunci app** meminta sidik jari/wajah saat app dibuka dan setelah ditinggal 5 menit; **Timpa laporan** memakai sidik jari/wajah (tanpa password) saat laporan yang sama sudah ada.\n- **Pengingat shift**: notifikasi harian per shift di Pengaturan; jam bisa diubah (bawaan 13:30, 21:30, 05:30)."}]/*CHANGELOG_END*/;
 function openAbout(){
   const log = Array.isArray(APP_CHANGELOG) ? APP_CHANGELOG : [];
   const inline = t => escHtml(t).replace(/`([^`]+)`/g, '<code style="background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:0 4px;font-size:.92em">$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
@@ -9869,6 +9986,12 @@ async function openSettings(){
   }
   body += '<div style="' + ROW + '"><span>Token skrip DSP<br><small style="color:var(--muted)">Disimpan hanya di perangkat ini</small></span>'
     + '<input id="setDsp" type="password" autocomplete="off" placeholder="' + (dspToken() ? 'tersimpan' : 'belum diisi') + '" style="width:46%;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:9px 10px;font:inherit"></div>';
+  const pyC = new Date().getFullYear(), pyN = planNextYear(), pyList = [pyC, pyN].filter(y => y === pyN || !PLAN_FILES[y]);
+  pyList.forEach(y => {
+    const has = !!PLAN_FILES[y];
+    body += '<div style="' + ROW + '"><span>Sheet Planning ' + y + '<br><small style="color:' + (has ? 'var(--muted)' : 'var(--amber)') + '">' + (has ? 'Sudah terisi ✓ (tempel link baru untuk mengganti)' : 'Belum diisi — tempel link atau ID Google Sheet') + '</small></span>'
+      + '<input id="setPlan' + y + '" type="text" autocomplete="off" placeholder="' + (has ? 'tersimpan' : 'link / ID') + '" style="width:46%;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:9px 10px;font:inherit"></div>';
+  });
   const bt = 'class="pbtn btn-secondary" style="flex:1 1 40%;border:1px solid var(--line)"';
   const el = mkSheet('setBg',
     '<div style="' + SHEET_TITLE + '">Pengaturan</div>'
@@ -9879,6 +10002,12 @@ async function openSettings(){
     + '<button id="setAcc" ' + bt + '>Cek akses Drive</button><button id="setLog" ' + bt + '>Log error</button><button id="setAbout" ' + bt + '>Tentang & riwayat</button>'
     + '<button id="setClose" class="pbtn btn-primary" style="flex:1 1 100%">Tutup</button></div>');
   const q = s => el.querySelector(s);
+  pyList.forEach(y => { q('#setPlan' + y).onchange = () => {
+    const id = planParseSheetId(q('#setPlan' + y).value);
+    if(!id){ showStatus('✕ Link/ID Google Sheet tidak valid', 'error'); return; }
+    planExtraSet(y, id); q('#setPlan' + y).value = ''; q('#setPlan' + y).placeholder = 'tersimpan';
+    showStatus('✓ Sheet Planning ' + y + ' disimpan di HP ini', 'success');
+  }; });
   q('#setTheme').onchange = ev => { applyTheme(ev.target.value, true); showStatus(ev.target.value === 'light' ? '✓ Mode terang aktif' : '✓ Mode gelap aktif', 'success'); };
   q('#setDsp').onchange = () => {
     const v = q('#setDsp').value.trim();
@@ -9933,7 +10062,7 @@ async function openAccessCheck(){
   const targets = [];
   try{ targets.push({ n: 'Folder laporan Filling-DE', id: await ensureFolder() }); }catch(e){}
   try{ targets.push({ n: 'Folder laporan Proses', id: await pmEnsureFolder() }); }catch(e){}
-  [['Rework Tracker', RW_FILE_ID], ['Sheet Planning', PLAN_FILES[2026]],
+  [['Rework Tracker', RW_FILE_ID], ...Object.keys(PLAN_FILES).sort().map(y => ['Sheet Planning ' + y, PLAN_FILES[y]]),
    ['Sheet Downtime (Group B)', SHEET_SYNC.spreadsheetId], ['Sheet Downtime (Group A)', SHEET_SYNC_A.spreadsheetId], ['Sheet Downtime (Group C)', SHEET_SYNC_C.spreadsheetId]]
     .forEach(x => { if(x[1]) targets.push({ n: x[0], id: x[1] }); });
   const card = (name, inner) => '<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px"><b style="color:var(--text)">' + escHtml(name) + '</b><div style="margin-top:4px">' + inner + '</div></div>';
@@ -10095,7 +10224,7 @@ Object.assign(window, {
   updateReworkPallet, addReworkPallet, removeReworkPallet, openReworkList, closeReworkList, generateAndUploadReworkReport, regenerateReworkExpiry, addReworkToWorksheet,
   planLoad, planSetIn, planToggleAuto, planChangeTab, planChangeYear, planSetCat, planSetQuery, planSetSort,
   rwLoad, rwChangeYear, rwSetMonth, rwSetQuery, rwSetSort,
-  pmInputProc, pmInputAll, pmResetSent, pmDashEdit, pmEdSet, pmEdAdd, pmEdDel, pmEdSave, pmEdCancel, pmDashSet, pmDashDel, pmDashDrive, pmDashRefreshPlan, pmDashPickWk, pmPickWk, pmLoadPlanFromSheet, pmSaveDrive, pmOpenHist, pmLoadFile, pmDelFile, pmSet, pmTab, pmAddItem, pmDelItem, pmAddProc, pmDelProc, pmAddRow, pmDelRow, pmNew, pmCopy, pmWA,
+  pmInputProc, pmInputAll, pmResetSent, pmDashEdit, pmEdSet, pmEdAdd, pmEdDel, pmEdSave, pmEdCancel, pmDashSet, pmDashDel, pmDashDrive, pmDashRefreshPlan, pmDashPickWk, pmPickWk, pmLoadPlanFromSheet, pmUseToday, pmSaveDrive, pmOpenHist, pmLoadFile, pmDelFile, pmSet, pmTab, pmAddItem, pmDelItem, pmAddProc, pmDelProc, pmAddRow, pmDelRow, pmNew, pmCopy, pmWA,
   ssMeta, ssSet, ssToggle, ssSetStatus, ssAddAct, ssSetAct, ssDelAct, ssAddPlan, ssSetPlan, ssDelPlan, ssAddUnit, ssDelUnit, ssReset, ssGenerate, ssCopy, ssWhatsApp
 });
 
@@ -10143,7 +10272,7 @@ Object.assign(window, {
 <div id="appVersion" style="text-align:center;font:500 11px 'IBM Plex Mono',monospace;color:var(--muted);opacity:.75;padding:14px 0 4px"></div>
 <script>
 /* APP_VERSION diisi otomatis oleh workflow rilis (jangan diubah manual). */
-var APP_VERSION = '1.4.17';
+var APP_VERSION = '1.0.0';
 (function(){
   var el = document.getElementById('appVersion');
   if(el) el.textContent = 'U-Track v' + APP_VERSION + (window.IS_NATIVE ? '' : ' · Web');
