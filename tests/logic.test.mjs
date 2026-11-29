@@ -52,6 +52,9 @@ run(`var navigator = { onLine: true }; var __ls = {};
 load(['pmWeek', 'pmWeekYear', 'pmWeekDates', 'isoDateStr', 'planWeekNo', 'planParseSheetId', 'pmBatchTotal', 'pmNorm', 'pmBase', 'pmCode', 'pmN', 'pmBFmt',
   'pmCookMapOf', 'histNorm', 'BOX_MON', 'boxExpireKey', 'boxToStored', 'reportBoxCode', 'boxParse', 'pmKeyOf', 'pmCookedBatches', 'pmPlanCalc',
   'pmPlanIssues', 'isNetErr', 'pmErrWhy', 'DJ', 'djStore', 'djPersist', 'djFresh', 'djRead']);
+// peta sheet Planning: ID bawaan lalu timpaan pengguna (urutan sama seperti di index.html)
+vm.runInContext(extract('PLAN_FILES') + '\n' + extract('PLAN_BUILTIN') + '\n' + extract('PLAN_EXTRA_KEY'), ctx);
+load(['planExtraSet', 'planExtraDel']);
 // stub data aplikasi yang dibaca fungsi-fungsi di atas
 run(`var PM = { d: { tgl: '2026-11-25', shift: 'Shift 1', grp: 'A', wk: '' }, procs: [], plan: [] };
      var PMLOG = {}; var pmWC = { wk: 0, at: 0, files: {} };
@@ -231,4 +234,23 @@ test('djPersist: cache dipangkas ke batas terbaru dan tersimpan ke localStorage'
   run(`DJ.mem = {}; __ls = {}; __files = {}; for(let i = 0; i < 5; i++) __files['k' + i] = { v: i };`);
   await run(`djRead([0,1,2,3,4].map(i => ({ id: 'k' + i, modifiedTime: '2026-11-0' + (i + 1) })), 'ns4', d => d.v, { max: 3 })`);
   assert.deepEqual(Object.keys(JSON.parse(run(`__ls['dj_ns4']`))).sort(), ['k2', 'k3', 'k4']);   // 3 terbaru menurut modifiedTime
+});
+
+// ================= Sheet Planning per tahun: tambah, ganti, kembalikan =================
+test('sheet Planning: tambah tahun baru, ganti tahun bawaan, lalu kembalikan/hapus', () => {
+  run(`__ls = {};`);
+  const B = run(`PLAN_FILES[2026]`);
+  assert.equal(run(`PLAN_BUILTIN[2026]`), B);
+  run(`planExtraSet(2027, 'ID_2027_aaaaaaaaaaaaaaaaaaaa')`);
+  assert.equal(run(`PLAN_FILES[2027]`), 'ID_2027_aaaaaaaaaaaaaaaaaaaa');
+  assert.equal(JSON.parse(run(`__ls['plan_files_extra']`))[2027], 'ID_2027_aaaaaaaaaaaaaaaaaaaa');
+  run(`planExtraSet(2026, 'ID_2026_baru_bbbbbbbbbbbbbb')`);                       // menimpa bawaan
+  assert.equal(run(`PLAN_FILES[2026]`), 'ID_2026_baru_bbbbbbbbbbbbbb');
+  run(`planExtraDel(2026)`);                                                        // kembali ke bawaan
+  assert.equal(run(`PLAN_FILES[2026]`), B);
+  assert.equal(JSON.parse(run(`__ls['plan_files_extra']`))[2026], undefined);
+  run(`planExtraDel(2027)`);                                                        // tahun tambahan dihapus
+  assert.equal(run(`PLAN_FILES[2027]`), undefined);
+  assert.deepEqual(Object.keys(JSON.parse(run(`__ls['plan_files_extra']`))), []);
+  assert.equal(run(`PLAN_FILES[2026]`), B);                                         // bawaan tidak ikut hilang
 });
