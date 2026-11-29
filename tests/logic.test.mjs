@@ -254,3 +254,33 @@ test('sheet Planning: tambah tahun baru, ganti tahun bawaan, lalu kembalikan/hap
   assert.deepEqual(Object.keys(JSON.parse(run(`__ls['plan_files_extra']`))), []);
   assert.equal(run(`PLAN_FILES[2026]`), B);                                         // bawaan tidak ikut hilang
 });
+
+// ================= Palet aksen mode terang =================
+const lum = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+const cssBlocks = {};
+for (const m of html.matchAll(/html\[data-theme="light"\](?:\[data-accent="([a-z]+)"\])?\s*\{([^}]*)\}/g)) {
+  if (!/--cyan:/.test(m[2])) continue;                       // hanya blok yang mendefinisikan palet
+  const vars = {}; for (const v of m[2].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) vars[v[1]] = v[2].trim();
+  cssBlocks[m[1] || 'biru'] = vars;
+}
+const accentKeys = [...moduleSrc.match(/const ACCENTS = \{([\s\S]*?)\n\};/)[1].matchAll(/^\s*([a-z]+):\s*\{/gm)].map(m => m[1]);
+const REQUIRED = ['--bg', '--panel-2', '--line', '--text', '--muted', '--cyan', '--acc2', '--acc-rgb', '--acc-h', '--hdr-bg', '--stage', '--sel-bg', '--on-cyan', '--soft', '--tag-bg', '--fx-b', '--fx-b2'];
+test('aksen: daftar di JS (ACCENTS) sama dengan blok CSS, dan semua variabel wajib terisi', () => {
+  assert.deepEqual([...accentKeys].sort(), Object.keys(cssBlocks).sort());
+  assert.ok(accentKeys.length >= 9);
+  for (const [k, vars] of Object.entries(cssBlocks)) for (const v of REQUIRED) {
+    const val = vars[v] ?? cssBlocks.biru[v];                 // aksen boleh mewarisi dari dasar (biru)
+    assert.ok(val, `aksen "${k}" tidak punya ${v}`);
+  }
+});
+test('aksen: kontras terbaca (teks utama, teks redup, teks pada tombol berwarna, warna aksen sebagai teks)', () => {
+  for (const [k, vars] of Object.entries(cssBlocks)) {
+    const g = n => vars[n] ?? cssBlocks.biru[n];
+    assert.ok(contrast(g('--text'), g('--bg')) >= 7, `${k}: teks/latar ${contrast(g('--text'), g('--bg')).toFixed(1)}`);
+    assert.ok(contrast(g('--muted'), '#FFFFFF') >= 4.4, `${k}: teks redup/putih ${contrast(g('--muted'), '#FFFFFF').toFixed(1)}`);
+    assert.ok(contrast(g('--muted'), g('--panel-2')) >= 4.4, `${k}: teks redup/panel ${contrast(g('--muted'), g('--panel-2')).toFixed(1)}`);
+    assert.ok(contrast(g('--on-cyan'), g('--cyan')) >= 3, `${k}: teks tombol ${contrast(g('--on-cyan'), g('--cyan')).toFixed(1)}`);
+    assert.ok(contrast(g('--cyan'), '#FFFFFF') >= 3, `${k}: aksen/putih ${contrast(g('--cyan'), '#FFFFFF').toFixed(1)}`);
+  }
+});
