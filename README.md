@@ -224,6 +224,20 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - `scripts/check-handlers.mjs` kini juga menandai **fungsi yang dipanggil tetapi tidak ada definisinya** (mis. terhapus saat kode ditulis ulang).
 - `tests/logic.test.mjs`: 24 tes (tahun-week dan Week 53/1, pemilihan tanggal per week-year, ID sheet dari link, penyebab gagal, temuan planning, dan pembaca Drive bersama).
 
+## Perubahan 1.4.19
+
+**Melihat isi Sheet Planning 2027 setelah link disimpan**
+- Setelah link disimpan di Pengaturan, pilihan **2027** langsung muncul di dropdown **Tahun** halaman Planning (sebelumnya baru muncul setelah app dibuka ulang), dan app menawarkan **Buka Planning 2027 sekarang?**.
+- Cara manual: tab **Planning** -> dropdown **Tahun** -> **2027** -> pilih tab week -> **Muat Planning**. Tautan "buka sheet" di halaman itu ikut menunjuk ke sheet tahun yang dipilih.
+- Bila sheet 2027 belum punya tab week (W1, W2, …), daftar tab kosong sampai tab tersebut dibuat di sheet.
+
+**Pengaturan: dropdown tahun Sheet Planning**
+- Baris **Sheet Planning** di Pengaturan kini berupa **dropdown tahun** yang berisi semua tahun yang sudah ada (bertanda ✓) plus tahun berjalan dan tahun depan (bertanda "belum diisi"). Pilih tahun, lalu tempel link/ID di kolom **Link / ID sheet** untuk **menambah atau mengganti** sheet tahun itu.
+- Pilihan **+ Tambah tahun lain...** untuk tahun di luar daftar (mis. 2028).
+- Info di bawah judul menunjukkan 6 karakter terakhir ID dan asalnya: *bawaan app*, *diubah dari bawaan*, atau *ditambah manual*. Tombol **Buka di Planning** langsung membuka halaman Planning di tahun itu.
+- Tombol **Kembalikan bawaan** (tahun bawaan yang sudah diganti) atau **Hapus tahun ini** (tahun tambahan). Pilihan pengguna kini boleh **menimpa** sheet bawaan dan hanya berlaku di HP itu.
+- Mengganti atau menghapus sheet membuang cache daftar tab dan planning tahun itu, jadi Entry/Dashboard Proses langsung membaca sheet yang baru.
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
