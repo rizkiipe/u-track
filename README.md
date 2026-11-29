@@ -254,6 +254,18 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
   - **Lainnya**: keamanan sidik jari/wajah (APK) serta Cek update, Log error, dan Tentang & riwayat.
 - Semua pengaturan lama tetap ada; hanya dikelompokkan ulang. Pengaturan khusus APK tampil dengan catatan bila dibuka di web.
 
+## Perubahan 1.5.1
+
+**Ikon Pengaturan bergaya futuristik**
+- Ikon emoji (palet, kotak arsip, lonceng, roda gigi, dll.) di tab dan judul kartu halaman Pengaturan diganti **ikon garis SVG** bergaya sama dengan ikon tab di halaman lain (garis tipis, ujung bulat): kontras setengah-lingkaran untuk Tampilan, kubus heksagonal untuk Warna aksen, tumpukan data untuk Database, lonceng dengan sinyal untuk Notifikasi, roda gigi bercincin untuk Lainnya, serta ikon tabel, node terhubung, chip, jam, perisai, dan info pada kartu.
+- Warnanya mengikuti tema dan warna aksen yang dipilih (di judul kartu memakai warna aksen), dan tajam di semua ukuran layar.
+
+**Dashboard mode terang tidak lagi mencolok**
+- Di mode terang, dashboard (Planning, Filling-DE, Sterilizer, Proses, Rework) sebelumnya memakai warna neon (cyan, hijau, kuning, ungu) yang dirancang untuk latar gelap, sehingga angka pucat dan sulit dibaca. Kini semuanya **mengikuti warna aksen yang dipilih**: cincin pencapaian, kartu angka (Planning, Actual, Sisa), kartu kategori (Milk, Jus, Tea, Health), chip, tab, garis dan siku kartu, serta judul tabel.
+- Angka dan persentase memakai warna aksen yang lebih tua dengan teks gelap (kontras jelas), **tanpa efek pendar**. Bar progres memakai aksen; bar berstatus tetap hijau/kuning/merah tetapi datar dan lembut.
+- Mode gelap tidak berubah sama sekali.
+
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
