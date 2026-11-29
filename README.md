@@ -238,6 +238,22 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Tombol **Kembalikan bawaan** (tahun bawaan yang sudah diganti) atau **Hapus tahun ini** (tahun tambahan). Pilihan pengguna kini boleh **menimpa** sheet bawaan dan hanya berlaku di HP itu.
 - Mengganti atau menghapus sheet membuang cache daftar tab dan planning tahun itu, jadi Entry/Dashboard Proses langsung membaca sheet yang baru.
 
+## Perubahan 1.5.0
+
+**Pilihan warna aksen untuk Mode terang**
+- Pengaturan -> **Tampilan** -> **Warna aksen mode terang**: 12 warna: **Biru** (bawaan, seperti sebelumnya), **Kuning**, **Merah**, **Merah muda**, **Hijau**, **Ungu**, **Tosca**, **Jingga**, **Soft orange** (apricot lembut), **Burgundy** (merah anggur), **Glacier** (biru es pucat), dan **Abu-abu**. Pilihan langsung berlaku dan diingat di HP itu.
+- Satu warna mengubah seluruh suasana: latar halaman, kartu, header, tombol utama, tab, bayangan, logo U-Track, serta warna status bar Android dan `theme-color` browser. Mode gelap tidak berubah.
+- Semua palet dicek kontrasnya (teks utama, teks redup, teks di atas tombol berwarna) lewat tes otomatis, supaya tetap terbaca. Warna aksen kuning, jingga, dan soft orange dibuat sedikit lebih tua dari warna contohnya agar teks tetap jelas.
+- Teknis: tiap aksen adalah satu blok `html[data-theme="light"][data-accent="..."]` di CSS dan satu entri `ACCENTS` di JS. Warna lain cukup menambah keduanya; tes memastikan daftar JS dan CSS selalu sama.
+
+**Pengaturan dirapikan menjadi halaman sendiri**
+- Ikon pengguna kini membuka **halaman Pengaturan** (bukan jendela kecil) dengan tombol **Kembali** dan 4 tab (bisa digeser):
+  - **Tampilan**: tema gelap/terang dan warna aksen.
+  - **Database**: Sheet Planning per tahun (tambah/ganti/kembalikan), token skrip DSP, info cache di HP, tombol **Cek akses Drive** dan **Bersihkan cache** (indeks kode box, laporan Proses per week, planning; draft laporan tidak terhapus).
+  - **Notifikasi**: pengingat simpan laporan per shift (APK) dan pengingat Sheet Planning tahun depan (bisa dimatikan).
+  - **Lainnya**: keamanan sidik jari/wajah (APK) serta Cek update, Log error, dan Tentang & riwayat.
+- Semua pengaturan lama tetap ada; hanya dikelompokkan ulang. Pengaturan khusus APK tampil dengan catatan bila dibuka di web.
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
