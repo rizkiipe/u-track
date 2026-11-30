@@ -266,6 +266,16 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Mode gelap tidak berubah sama sekali.
 
 
+## Perubahan 1.5.2
+
+**Unduh langsung tersimpan di HP (tanpa menu bagikan)**
+- Di APK, semua tombol **Unduh** (gambar laporan dan lampiran .png, gambar efisiensi, .txt, .json, Excel rekap, .html interaktif, log) sebelumnya membuka menu bagikan Android sehingga tidak praktis. Kini file **langsung tersimpan** dan muncul pesan "✓ Tersimpan: ...".
+- **Gambar .png** masuk ke **Galeri** (folder `Pictures/U-Track`), jadi langsung bisa dipilih saat kirim lewat WhatsApp. **File lain** masuk ke folder `Download/U-Track`. Nama file sama seperti sebelumnya.
+- Resolusi gambar tidak berubah dan tidak dikompres saat disimpan (laporan Filling-DE lebar 3072 px, lihat 1.4.4). Catatan: WhatsApp tetap mengompres gambar yang dikirim sebagai foto; agar tanpa kompresi, kirim lewat **📎 -> Dokumen**.
+- Tombol **Kirim ke WhatsApp** tidak berubah.
+- Cadangan bertingkat bila penyimpanan langsung gagal (mis. APK lama atau izin ditolak): `Dokumen/U-Track`, lalu menu bagikan Android seperti sebelumnya.
+- Teknis: `scripts/patch-android.py` menyisipkan fungsi `saveToGallery` (MediaStore, tanpa izin tambahan di Android 10 ke atas) ke `ApkUpdaterPlugin.java` saat build, dan menambah izin `WRITE_EXTERNAL_STORAGE` hanya untuk Android 9 ke bawah (`maxSdkVersion=28`). Bila struktur file plugin tidak dikenali, skrip hanya menulis peringatan dan build tetap jalan. Di `www/index.html`, fungsi `nativeSaveBlobUrl` memanggil `saveToGallery` lebih dulu. Cek log patch: harus ada tulisan "saveToGallery disisipkan".
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
@@ -291,7 +301,7 @@ if (allowed.indexOf(email) < 0) return ContentService.createTextOutput(JSON.stri
 - Tombol Back Android: menutup panel, lalu kembali ke menu utama, lalu tekan dua kali untuk keluar.
 - Bottom navigation gaya Material, efek ripple, area aman status bar/gesture bar, splash gelap, tanpa highlight teks sembarangan.
 - Kamera: tombol **Buka kamera** memakai kamera Android (foto DE dan foto tabel PB).
-- Simpan PNG/Excel/TXT/JSON: muncul menu bagikan Android (Simpan ke perangkat, WhatsApp, Drive, dll.).
+- Simpan PNG/Excel/TXT/JSON: langsung tersimpan di HP (PNG ke Galeri `Pictures/U-Track`, lainnya ke `Download/U-Track`), tanpa menu bagikan.
 - Login Google lewat Chrome Custom Tab (Google melarang login di WebView), lalu kembali otomatis ke app.
 
 ## Login
