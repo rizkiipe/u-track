@@ -266,7 +266,14 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Mode gelap tidak berubah sama sekali.
 
 
-## Perubahan 1.5.6
+## Perubahan 1.5.7
+
+**Perbaikan Cek kode box (peringatan "bentrok" saat Save ke Drive)**
+- Sebelumnya, bila satu mesin DE ganti produk (produk ke-2 / ke-3) dengan kode lot yang sama tetapi PB dan SKU baru, pemeriksa menandainya "bentrok" dengan produk sebelumnya di form dan dengan laporan shift sebelumnya di Drive. Contoh: DE 52, 53, 45 dengan BLM 200 PB 2260 lalu CHM 200 PB 2261 menghasilkan 9 temuan palsu.
+- Sekarang bentrok lot / PB / SKU / Expire hanya dihitung untuk **produk TERAKHIR** tiap mesin DE (produk ke-2 atau ke-3 bila ada ganti produk), baik di form maupun di laporan Drive. Urutannya sama dengan pencarian Kode Box shift sebelumnya: `fillOrder` lalu urutan input.
+- **PB dan SKU yang sama-sama berbeda** pada lot yang sama dianggap ganti produk, bukan bentrok. Tetap diperingatkan: PB sama tetapi SKU beda, SKU sama tetapi PB beda, atau Expire beda.
+- Pemeriksaan format kode box (`L-ddmmyy-Mc`) dan kesesuaian No. Mc dengan No. DE tetap dilakukan untuk **semua** produk, termasuk produk pertama.
+- Teknis: `boxRows(entries, src, lastOnly)` dan `findBoxConflicts` di `www/index.html`.
 
 **Unduh langsung tersimpan di HP (tanpa menu bagikan)**
 - Di APK, semua tombol **Unduh** (gambar laporan dan lampiran .png, gambar efisiensi, .txt, .json, Excel rekap, .html interaktif, log) sebelumnya membuka menu bagikan Android sehingga tidak praktis. Kini file **langsung tersimpan** dan muncul pesan "✓ Tersimpan: ...".
