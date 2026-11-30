@@ -266,7 +266,7 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Mode gelap tidak berubah sama sekali.
 
 
-## Perubahan 1.5.5
+## Perubahan 1.5.6
 
 **Unduh langsung tersimpan di HP (tanpa menu bagikan)**
 - Di APK, semua tombol **Unduh** (gambar laporan dan lampiran .png, gambar efisiensi, .txt, .json, Excel rekap, .html interaktif, log) sebelumnya membuka menu bagikan Android sehingga tidak praktis. Kini file **langsung tersimpan** dan muncul pesan "✓ Tersimpan: ...".
@@ -290,7 +290,9 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 **Dashboard Filling-DE: Perbandingan Shift**
 - Tab **Filling-DE -> Dashboard** punya kartu baru **Perbandingan Shift**: shift yang sedang berjalan (dibaca dari form Entry) dibandingkan dengan **2 shift sebelumnya** dari laporan yang sudah tersimpan di Drive. Urutan shift mengikuti aturan yang sama dengan pencarian Kode Box (Shift 1 mundur ke Shift 3 hari sebelumnya).
 - Isi kartu: tabel DE aktif, DE idle, jumlah produk, ganti produk, kejadian downtime, menit downtime, dan rata-rata downtime per DE, dengan **panah selisih** shift berjalan terhadap shift sebelumnya (downtime naik = merah). Di bawahnya ada **downtime per kategori** (batang perbandingan) dan daftar **per mesin DE** (produk dan menit downtime tiap shift, mesin idle diberi tanda IDLE).
+- Daftar **Per mesin DE** juga memuat **SKU, Exp, Kode Box (Lot) dan PB** tiap mesin di tiap shift (termasuk kode Jam 00:00 di Shift 3). Tanda **↪ hijau** berarti Lot/PB sama dengan shift sebelumnya di mesin itu (lanjut); bila berbeda, tanpa tanda.
 - Pemuatan: otomatis saat tab Dashboard dibuka bila sudah login Google (tidak otomatis saat berpindah tab dengan geser, supaya popup login tidak diblokir), atau lewat tombol **Muat 2 shift sebelumnya / Muat ulang**. Bila satu shift punya beberapa file laporan, tiap mesin DE diambil dari laporan terbaru yang memuatnya. Shift yang belum punya laporan di Drive ditandai peringatan dan kolomnya diberi tanda "-".
+- Daftar **Per mesin DE** tetap terbuka saat dashboard menyegarkan data (kartu tidak digambar ulang bila isinya sama, dan status buka/tutup diingat).
 - Teknis: fungsi berawalan `cmp` di `www/index.html` (`cmpStats`, `cmpMerge`, `cmpLoad`, `cmpRender`); data dibaca lewat `loadReportsForDate` yang sama dengan pencarian Kode Box (cache 60 detik). Tidak ada perubahan Java.
 
 ## Keamanan (1.4.3)
