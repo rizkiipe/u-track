@@ -266,7 +266,7 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Mode gelap tidak berubah sama sekali.
 
 
-## Perubahan 1.5.3
+## Perubahan 1.5.5
 
 **Unduh langsung tersimpan di HP (tanpa menu bagikan)**
 - Di APK, semua tombol **Unduh** (gambar laporan dan lampiran .png, gambar efisiensi, .txt, .json, Excel rekap, .html interaktif, log) sebelumnya membuka menu bagikan Android sehingga tidak praktis. Kini file **langsung tersimpan** dan muncul pesan "✓ Tersimpan: ...".
@@ -286,6 +286,12 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - **Fresh milk**: kebutuhan fresh milk per hari dari sheet `est fresmilk`, per kode masak dan per SKU, plus grafik batang satu week dan tombol ke Proses. Ini estimasi; jumlah batch tetap mengikuti kartu Sisa masakan di Proses.
 - **Kirim ke WhatsApp**: ringkasan rencana **hari ini**, **besok**, atau hari terpilih (per sterilizer, shift mulai, peringatan FM, dan daftar ganti produk), serta tombol **Salin teks**.
 - Teknis: semua fungsi berawalan `dp` di `www/index.html` (parser `dpParse`, pemeriksa `dpCheck`, tampilan `dpView*`), data di localStorage `utrack_dp_plans`. Tidak ada perubahan Java. Pembacaan Excel memakai ExcelJS yang sudah dipakai fitur lain (perlu internet saat pertama dimuat).
+
+**Dashboard Filling-DE: Perbandingan Shift**
+- Tab **Filling-DE -> Dashboard** punya kartu baru **Perbandingan Shift**: shift yang sedang berjalan (dibaca dari form Entry) dibandingkan dengan **2 shift sebelumnya** dari laporan yang sudah tersimpan di Drive. Urutan shift mengikuti aturan yang sama dengan pencarian Kode Box (Shift 1 mundur ke Shift 3 hari sebelumnya).
+- Isi kartu: tabel DE aktif, DE idle, jumlah produk, ganti produk, kejadian downtime, menit downtime, dan rata-rata downtime per DE, dengan **panah selisih** shift berjalan terhadap shift sebelumnya (downtime naik = merah). Di bawahnya ada **downtime per kategori** (batang perbandingan) dan daftar **per mesin DE** (produk dan menit downtime tiap shift, mesin idle diberi tanda IDLE).
+- Pemuatan: otomatis saat tab Dashboard dibuka bila sudah login Google (tidak otomatis saat berpindah tab dengan geser, supaya popup login tidak diblokir), atau lewat tombol **Muat 2 shift sebelumnya / Muat ulang**. Bila satu shift punya beberapa file laporan, tiap mesin DE diambil dari laporan terbaru yang memuatnya. Shift yang belum punya laporan di Drive ditandai peringatan dan kolomnya diberi tanda "-".
+- Teknis: fungsi berawalan `cmp` di `www/index.html` (`cmpStats`, `cmpMerge`, `cmpLoad`, `cmpRender`); data dibaca lewat `loadReportsForDate` yang sama dengan pencarian Kode Box (cache 60 detik). Tidak ada perubahan Java.
 
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
