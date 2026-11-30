@@ -266,7 +266,7 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Mode gelap tidak berubah sama sekali.
 
 
-## Perubahan 1.5.2
+## Perubahan 1.5.3
 
 **Unduh langsung tersimpan di HP (tanpa menu bagikan)**
 - Di APK, semua tombol **Unduh** (gambar laporan dan lampiran .png, gambar efisiensi, .txt, .json, Excel rekap, .html interaktif, log) sebelumnya membuka menu bagikan Android sehingga tidak praktis. Kini file **langsung tersimpan** dan muncul pesan "✓ Tersimpan: ...".
@@ -275,6 +275,17 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Tombol **Kirim ke WhatsApp** tidak berubah.
 - Cadangan bertingkat bila penyimpanan langsung gagal (mis. APK lama atau izin ditolak): `Dokumen/U-Track`, lalu menu bagikan Android seperti sebelumnya.
 - Teknis: `scripts/patch-android.py` menyisipkan fungsi `saveToGallery` (MediaStore, tanpa izin tambahan di Android 10 ke atas) ke `ApkUpdaterPlugin.java` saat build, dan menambah izin `WRITE_EXTERNAL_STORAGE` hanya untuk Android 9 ke bawah (`maxSdkVersion=28`). Bila struktur file plugin tidak dikenali, skrip hanya menulis peringatan dan build tetap jalan. Di `www/index.html`, fungsi `nativeSaveBlobUrl` memanggil `saveToGallery` lebih dulu. Cek log patch: harus ada tulisan "saveToGallery disisipkan".
+
+**Daily Planning (submenu baru di Planning)**
+- Tab **Planning -> Daily Planning** memuat file Excel **Daily planning Week NN** lewat tombol **⬆ Import Excel** (sheet `DIALY PLANNING`, `rule`, dan `est fresmilk`). Isinya dibaca di HP dan disimpan di HP itu (maks. 6 week, bisa dipilih lewat dropdown **Week tersimpan**); file Excel tidak diubah dan tidak diunggah. Mengimpor week yang sama meminta konfirmasi timpa.
+- **Rencana harian**: pilih hari (Min-Sab) untuk melihat rencana per sterilizer: SKU, volume, shift mulai, FM beserta status per shift dari sheet `rule` (jalan / FW / TPMS / CBMS / OFF / INV), dan bar pemakaian kapasitas.
+- **Isi Entry Filling-DE**: pilih shift lalu tekan tombolnya; tanggal dan shift form Entry ikut diubah, mesin DE yang jalan di shift itu ditambahkan, dan **SKU diisi otomatis** bila cocok dengan master SKU mesin itu (nama seperti `PLM 1000 (H)`, `TKT 500 CB8`, atau `SAS` dicocokkan ke `PLM 1000`, `TKT 500`, `SAS 250`). SKU yang sudah terisi tidak ditimpa, SKU yang tidak cocok dilewati dan disebutkan.
+- **Plan vs Aktual**: tombol **Muat aktual DSP** mengambil liter per FM dari sheet DSP (sumber yang sama dengan Efisiensi Mesin), lalu menampilkan per sterilizer: rencana, aktual, persen, selisih, dan aktual per shift. Ada ringkasan week sampai hari ini dan peringatan bila ada aktual di FM yang tidak ada di rencana. Bulan DSP yang belum terdaftar diminta dibuka lewat Efisiensi Mesin dulu.
+- **Cek rencana**: pemeriksa otomatis: baris tanpa filler (FM kosong), FM berstatus tidak jalan yang tetap dihitung di kapasitas, rencana melebihi kapasitas (kecepatan FM x jam jalan menurut `rule` x efisiensi dari sel Z2), nomor AT beda antar sheet atau antar baris, FM yang sterilizernya beda dengan peta app, SKU yang tidak dikenal master app, dan sel error (`#REF!`, `#N/A`). Temuan diurutkan serius, perlu dicek, info.
+- **Ganti produk & CIP**: produk per shift (dari kolom shift mulai), tanda **ganti produk** di dalam hari, dan **Lanjut** bila SKU sama dengan produk terakhir kemarin di sterilizer itu (Kode Box ikut). Tiap FM menampilkan status per shift dan jam jalan beruntun; acuan jam diambil dari baris `Running hour / Cycle` di `rule` dan hanya ditampilkan, tanpa peringatan, karena arti pastinya belum dikonfirmasi.
+- **Fresh milk**: kebutuhan fresh milk per hari dari sheet `est fresmilk`, per kode masak dan per SKU, plus grafik batang satu week dan tombol ke Proses. Ini estimasi; jumlah batch tetap mengikuti kartu Sisa masakan di Proses.
+- **Kirim ke WhatsApp**: ringkasan rencana **hari ini**, **besok**, atau hari terpilih (per sterilizer, shift mulai, peringatan FM, dan daftar ganti produk), serta tombol **Salin teks**.
+- Teknis: semua fungsi berawalan `dp` di `www/index.html` (parser `dpParse`, pemeriksa `dpCheck`, tampilan `dpView*`), data di localStorage `utrack_dp_plans`. Tidak ada perubahan Java. Pembacaan Excel memakai ExcelJS yang sudah dipakai fitur lain (perlu internet saat pertama dimuat).
 
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
