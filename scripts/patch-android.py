@@ -10,6 +10,64 @@ MAIN = os.path.join(ANDROID, "app", "src", "main")
 def die(msg):
     print("GAGAL:", msg); sys.exit(1)
 
+# Fungsi simpan langsung ke Galeri/Download (MediaStore). Disisipkan ke ApkUpdaterPlugin.java setelah disalin.
+# Semua kelas ditulis lengkap (fully-qualified) supaya tidak bergantung pada import di file aslinya.
+SAVE_METHOD = r'''
+    @com.getcapacitor.PluginMethod
+    public void saveToGallery(com.getcapacitor.PluginCall call) {
+        try {
+            String name = call.getString("name", "file");
+            String data = call.getString("data");
+            String mime = call.getString("mime", "application/octet-stream");
+            if (data == null || data.length() == 0) { call.reject("Data file kosong"); return; }
+            byte[] bytes = android.util.Base64.decode(data, android.util.Base64.DEFAULT);
+            boolean image = mime.startsWith("image/");
+            String where;
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.content.ContentResolver resolver = getContext().getContentResolver();
+                android.content.ContentValues v = new android.content.ContentValues();
+                v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+                v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+                v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, image ? "Pictures/U-Track" : "Download/U-Track");
+                v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+                android.net.Uri collection = image
+                    ? android.provider.MediaStore.Images.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                    : android.provider.MediaStore.Downloads.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                android.net.Uri uri = resolver.insert(collection, v);
+                if (uri == null) { call.reject("Gagal membuat file di penyimpanan"); return; }
+                try {
+                    java.io.OutputStream os = resolver.openOutputStream(uri);
+                    if (os == null) throw new java.io.IOException("Tidak bisa menulis file");
+                    try { os.write(bytes); } finally { os.close(); }
+                    android.content.ContentValues done = new android.content.ContentValues();
+                    done.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+                    resolver.update(uri, done, null, null);
+                } catch (Exception e) {
+                    try { resolver.delete(uri, null, null); } catch (Exception ignore) {}
+                    throw e;
+                }
+                where = (image ? "Pictures/U-Track/" : "Download/U-Track/") + name;
+            } else {
+                java.io.File base = android.os.Environment.getExternalStoragePublicDirectory(
+                    image ? android.os.Environment.DIRECTORY_PICTURES : android.os.Environment.DIRECTORY_DOWNLOADS);
+                java.io.File dir = new java.io.File(base, "U-Track");
+                if (!dir.exists() && !dir.mkdirs()) { call.reject("Gagal membuat folder U-Track"); return; }
+                java.io.File f = new java.io.File(dir, name);
+                java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
+                try { fos.write(bytes); } finally { fos.close(); }
+                android.media.MediaScannerConnection.scanFile(getContext(), new String[]{ f.getAbsolutePath() }, new String[]{ mime }, null);
+                where = (image ? "Pictures/U-Track/" : "Download/U-Track/") + name;
+            }
+            com.getcapacitor.JSObject ret = new com.getcapacitor.JSObject();
+            ret.put("path", where);
+            ret.put("image", image);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Gagal menyimpan: " + e.getMessage());
+        }
+    }
+'''
+
 # 1) Java: MainActivity + plugin updater
 java_dir = os.path.join(MAIN, "java", "com", "utrack", "app")
 os.makedirs(java_dir, exist_ok=True)
@@ -18,6 +76,19 @@ for f in ("MainActivity.java", "ApkUpdaterPlugin.java"):
 found = glob.glob(os.path.join(MAIN, "java", "**", "MainActivity.java"), recursive=True)
 if len(found) != 1:
     die("MainActivity ganda/hilang: %s" % found)
+
+# 1b) Sisipkan saveToGallery ke ApkUpdaterPlugin.java (bila belum ada). Bila gagal, app tetap jalan (JS punya cadangan).
+pj = os.path.join(java_dir, "ApkUpdaterPlugin.java")
+src = open(pj, encoding="utf-8").read()
+if "saveToGallery" in src:
+    print("saveToGallery sudah ada di ApkUpdaterPlugin.java")
+else:
+    idx = src.rstrip().rfind("}")
+    if "class ApkUpdaterPlugin" not in src or idx < 0:
+        print("PERINGATAN: struktur ApkUpdaterPlugin.java tidak dikenali, saveToGallery tidak disisipkan")
+    else:
+        open(pj, "w", encoding="utf-8").write(src[:idx] + SAVE_METHOD + "\n}\n")
+        print("saveToGallery disisipkan ke ApkUpdaterPlugin.java")
 
 # 2) file_paths.xml (untuk FileProvider)
 os.makedirs(os.path.join(MAIN, "res", "xml"), exist_ok=True)
@@ -57,6 +128,7 @@ perm = (
     '    <uses-permission android:name="android.permission.USE_BIOMETRIC" />\n'
     '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n'
     '    <uses-permission android:name="android.permission.CAMERA" />\n'
+    '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\n'
     '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n'
     '    <queries>\n'
     '        <package android:name="com.whatsapp" />\n'
