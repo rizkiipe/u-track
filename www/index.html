@@ -9562,16 +9562,37 @@ async function nativeGoogleTokenChrome(forceConsent, interactive){
   });
 }
 
-/* --- Simpan/unduh file: di APK dibagikan lewat menu Android (Simpan ke perangkat, WhatsApp, Drive, dll.) --- */
+/* --- Simpan/unduh file: di APK langsung tersimpan di HP (tanpa menu bagikan) ---
+   PNG -> Galeri (Pictures/U-Track), file lain -> Download/U-Track. Cadangan: Dokumen/U-Track, lalu menu bagikan. */
+function guessMime(name, t){
+  if(t) return t;
+  const e = (String(name).split('.').pop() || '').toLowerCase();
+  return ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', txt: 'text/plain', json: 'application/json', html: 'text/html',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })[e] || 'application/octet-stream';
+}
 async function nativeSaveBlobUrl(url, name){
+  const safe = String(name || 'file').replace(/[^\w.\- ]+/g, '_');
+  let b64 = '', mime = '';
   try{
     const blob = await (await fetch(url)).blob();
-    const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
-    const safe = String(name || 'file').replace(/[^\w.\- ]+/g, '_');
+    mime = guessMime(safe, blob.type);
+    b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
+  }catch(e){ showStatus('✕ Gagal membaca file: ' + ((e && e.message) || e), 'error'); return; }
+  try{
+    const r = await capP('ApkUpdater').saveToGallery({ name: safe, data: b64, mime: mime });
+    showStatus('✓ Tersimpan: ' + ((r && r.path) || safe) + (r && r.image ? ' (ada di Galeri)' : ''), 'success');
+    return;
+  }catch(e){ console.error('saveToGallery gagal (APK lama / izin), coba Dokumen:', e); }
+  try{
+    await capP('Filesystem').writeFile({ path: 'U-Track/' + safe, data: b64, directory: 'DOCUMENTS', recursive: true });
+    showStatus('✓ Tersimpan: Dokumen/U-Track/' + safe, 'success');
+    return;
+  }catch(e){ console.error('Simpan ke Dokumen gagal, pakai menu bagikan:', e); }
+  try{
     const w = await capP('Filesystem').writeFile({ path: 'export/' + safe, data: b64, directory: 'CACHE', recursive: true });
     await capP('Share').share({ title: safe, files: [w.uri], dialogTitle: 'Simpan / bagikan ' + safe });
-  }catch(e){
-    const m = (e && e.message) || String(e);
+  }catch(e2){
+    const m = (e2 && e2.message) || String(e2);
     if(!/cancel|dismiss/i.test(m)) showStatus('✕ Gagal menyimpan file: ' + m, 'error');
   }
 }
@@ -9740,7 +9761,7 @@ function initNativeShell(){
       return _open.call(window, u, t, f);
     };
   });
-  // Unduhan blob (PNG, Excel, TXT, JSON) -> menu bagikan/simpan Android
+  // Unduhan blob (PNG, Excel, TXT, JSON, HTML) -> langsung disimpan (PNG ke Galeri, lainnya ke Download)
   safe('download', () => {
     const _click = HTMLAnchorElement.prototype.click;
     HTMLAnchorElement.prototype.click = function(){
@@ -10476,7 +10497,7 @@ Object.assign(window, {
 <div id="appVersion" style="text-align:center;font:500 11px 'IBM Plex Mono',monospace;color:var(--muted);opacity:.75;padding:14px 0 4px"></div>
 <script>
 /* APP_VERSION diisi otomatis oleh workflow rilis (jangan diubah manual). */
-var APP_VERSION = '1.5.1';
+var APP_VERSION = '1.0.0';
 (function(){
   var el = document.getElementById('appVersion');
   if(el) el.textContent = 'U-Track v' + APP_VERSION + (window.IS_NATIVE ? '' : ' · Web');
