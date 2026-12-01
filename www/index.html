@@ -1028,16 +1028,17 @@ html[data-theme="light"] .fx-chip{background:rgba(var(--acc-rgb),.10);color:var(
 <!-- ============ PLANNING ============ -->
 <div class="page" id="pg-set"><div id="setHost"></div></div>
 <div class="page" id="pg-plan">
+  <div class="page" id="pg-plan">
   <div class="subtabs">
-    <button class="on" data-s="pdash" onclick="showSub('plan','pdash')"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4v16.5h17"/><path d="M7 15.5l4-4.5 3 2.5 5.5-6.5"/><circle cx="7" cy="15.5" r=".9"/><circle cx="11" cy="11" r=".9"/><circle cx="14" cy="13.5" r=".9"/><circle cx="19.5" cy="7" r=".9"/></svg></span><span class="sl">Dashboard Planning</span></button>
+    <button class="on" data-s="pdash" onclick="showSub('plan','pdash')"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4v16.5h17"/><path d="M7 15.5l4-4.5 3 2.5 5.5-6.5"/><circle cx="7" cy="15.5" r=".9"/><circle cx="11" cy="11" r=".9"/><circle cx="14" cy="13.5" r=".9"/><circle cx="19.5" cy="7" r=".9"/></svg></span><span class="sl">Weekly Planning</span></button>
+    <button data-s="dplan" onclick="showSub('plan','dplan')"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3.5v3M16 3.5v3"/><path d="M7.5 14h3M13.5 14h3M7.5 17h3"/></svg></span><span class="sl">Daily Planning</span></button>
     <button data-s="eff" onclick="showSub('plan','eff')"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/></svg></span><span class="sl">Efisiensi Mesin</span></button>
     <button data-s="rework" onclick="showSub('plan','rework')"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="14" height="11.5" rx="3.2"/><path d="M12 8V5.3M9.5 16h5M3 12.5v3M21 12.5v3"/><circle cx="12" cy="3.9" r="1.2"/><circle cx="9.3" cy="12.5" r="1.2"/><circle cx="14.7" cy="12.5" r="1.2"/></svg></span><span class="sl">Rework Robot</span></button>
-    <button data-s="dplan" onclick="showSub('plan','dplan')"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3.5v3M16 3.5v3"/><path d="M7.5 14h3M13.5 14h3M7.5 17h3"/></svg></span><span class="sl">Daily Planning</span></button>
   </div>
   <div class="sub" id="sub-dplan"><div id="dpHost"></div></div>
   <div class="sub on" id="sub-pdash">
     <div class="de-card" style="border-left-color:var(--cyan)">
-      <div class="card-h"><span class="fx-dot"></span> Dashboard Planning <span class="badge" id="planWeek">2026</span></div>
+      <div class="card-h"><span class="fx-dot"></span> Weekly Planning <span class="badge" id="planWeek">2026</span></div>
       <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Data diambil dari Google Sheet <b>Planning 2026</b> (Planning vs Actual per produk). Pakai login Google yang sama dengan Drive.</div>
       <div class="row2" style="margin-bottom:10px;">
         <div class="field"><label>Tahun</label><select id="planYearSel" onchange="planChangeYear(this.value)"></select></div>
