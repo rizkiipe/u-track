@@ -8743,29 +8743,6 @@ function dspToken(){ try{ return localStorage.getItem('utrack_dsp_token') || '';
 let dspTarget = null;
 // Buat file DSP 12 bulan lewat skrip (satu bulan per permintaan supaya tidak melewati batas waktu Apps Script; berurutan karena Group diteruskan dari bulan sebelumnya).
 async function dspCreateYear(){
-  async function dspCreateMonth(){
-  const st = document.getElementById('dspMonStatus'); if(!st) return;
-  if(!DSP_WRITE_URL){ st.innerHTML = '⚠ Skrip DSP (DSP_WRITE_URL) belum diatur.'; return; }
-  const y = Number(document.getElementById('dspMonYear').value);
-  const m = Number(document.getElementById('dspMonSel2').value);
-  if(!(y >= 2026 && y <= 2100) || !(m >= 1 && m <= 12)){ st.innerHTML = '⚠ Bulan/tahun tidak valid.'; return; }
-  const nm = `${String(m).padStart(2, '0')}. DSP ${EFF_MONTH_NAMES[m - 1]} ${y}`;
-  const pw = prompt(`Buat file "${nm}" di folder Drive?\nKalau file itu sudah ada, tidak dibuat ulang.\n\nMasukkan password admin:`);
-  if(pw === null) return;
-  st.innerHTML = `⏳ ${planEsc(nm)}… (bisa sampai 1–2 menit)`;
-  try{
-    const j = await dspScript({ action: 'createMonth', year: y, mon: m, password: pw });
-    if(!j.ok) throw new Error(j.error || 'Gagal');
-    const hd = j.header ? (j.header.created ? `header ${j.header.created} tanggal` : 'header sudah lengkap') : '';
-    const tb = j.tabs ? (j.tabs.created ? `${j.tabs.created} tab harian` : 'tab harian sudah lengkap') : '';
-    const warn = [j.headerError ? 'header: ' + j.headerError : '', j.tabsError ? 'tab: ' + j.tabsError : ''].filter(Boolean).join(' · ');
-    st.innerHTML = `${warn ? '⚠' : '✅'} ${planEsc(nm)} · ${j.dibuat ? 'file baru' : 'file sudah ada'}${hd ? ' · ' + hd : ''}${tb ? ' · ' + tb : ''}${warn ? '<br>' + planEsc(warn) : ''}`
-      + (j.seedDari ? `<br>Group diteruskan dari ${planEsc(j.seedDari)}.` : '<br>⚠ File bulan sebelumnya tidak terbaca, jadi urutan Group memakai bawaan. Cek header LAPORAN.');
-    effDiscAt = 0; await effLoad(true);
-  }catch(e){
-    st.innerHTML = '❌ ' + planEsc(String(e && e.message ? e.message : e));
-  }
-}
   const st = document.getElementById('dspYearStatus'); if(!st) return;
   if(!DSP_WRITE_URL){ st.innerHTML = '⚠ Skrip DSP (DSP_WRITE_URL) belum diatur.'; return; }
   const y = Number((document.getElementById('dspYearIn') || {}).value);
@@ -8791,6 +8768,29 @@ async function dspCreateYear(){
   }
   st.innerHTML = lines.join('<br>') + (ok ? `<br>✔ Selesai. Memuat ulang daftar bulan DSP…` : '<br>Dihentikan. Perbaiki penyebabnya lalu tekan tombol lagi (bulan yang sudah jadi dilewati).');
   try{ effDiscAt = 0; await effLoad(true); }catch(e){}
+}
+async function dspCreateMonth(){
+  const st = document.getElementById('dspMonStatus'); if(!st) return;
+  if(!DSP_WRITE_URL){ st.innerHTML = '⚠ Skrip DSP (DSP_WRITE_URL) belum diatur.'; return; }
+  const y = Number(document.getElementById('dspMonYear').value);
+  const m = Number(document.getElementById('dspMonSel2').value);
+  if(!(y >= 2026 && y <= 2100) || !(m >= 1 && m <= 12)){ st.innerHTML = '⚠ Bulan/tahun tidak valid.'; return; }
+  const nm = `${String(m).padStart(2, '0')}. DSP ${EFF_MONTH_NAMES[m - 1]} ${y}`;
+  const pw = prompt(`Buat file "${nm}" di folder Drive?\nKalau file itu sudah ada, tidak dibuat ulang.\n\nMasukkan password admin:`);
+  if(pw === null) return;
+  st.innerHTML = `⏳ ${planEsc(nm)}… (bisa sampai 1–2 menit)`;
+  try{
+    const j = await dspScript({ action: 'createMonth', year: y, mon: m, password: pw });
+    if(!j.ok) throw new Error(j.error || 'Gagal');
+    const hd = j.header ? (j.header.created ? `header ${j.header.created} tanggal` : 'header sudah lengkap') : '';
+    const tb = j.tabs ? (j.tabs.created ? `${j.tabs.created} tab harian` : 'tab harian sudah lengkap') : '';
+    const warn = [j.headerError ? 'header: ' + j.headerError : '', j.tabsError ? 'tab: ' + j.tabsError : ''].filter(Boolean).join(' · ');
+    st.innerHTML = `${warn ? '⚠' : '✅'} ${planEsc(nm)} · ${j.dibuat ? 'file baru' : 'file sudah ada'}${hd ? ' · ' + hd : ''}${tb ? ' · ' + tb : ''}${warn ? '<br>' + planEsc(warn) : ''}`
+      + (j.seedDari ? `<br>Group diteruskan dari ${planEsc(j.seedDari)}.` : '<br>⚠ File bulan sebelumnya tidak terbaca, jadi urutan Group memakai bawaan. Cek header LAPORAN.');
+    effDiscAt = 0; await effLoad(true);
+  }catch(e){
+    st.innerHTML = '❌ ' + planEsc(String(e && e.message ? e.message : e));
+  }
 }
 function dspSetStatus(h){ const el = document.getElementById('dspStatus'); if(el) el.innerHTML = h; }
 function dspColName(i){ let n = i + 1, out = ''; while(n > 0){ const m = (n - 1) % 26; out = String.fromCharCode(65 + m) + out; n = Math.floor((n - 1) / 26); } return out; }
