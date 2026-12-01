@@ -8743,6 +8743,29 @@ function dspToken(){ try{ return localStorage.getItem('utrack_dsp_token') || '';
 let dspTarget = null;
 // Buat file DSP 12 bulan lewat skrip (satu bulan per permintaan supaya tidak melewati batas waktu Apps Script; berurutan karena Group diteruskan dari bulan sebelumnya).
 async function dspCreateYear(){
+  async function dspCreateMonth(){
+  const st = document.getElementById('dspMonStatus'); if(!st) return;
+  if(!DSP_WRITE_URL){ st.innerHTML = '⚠ Skrip DSP (DSP_WRITE_URL) belum diatur.'; return; }
+  const y = Number(document.getElementById('dspMonYear').value);
+  const m = Number(document.getElementById('dspMonSel2').value);
+  if(!(y >= 2026 && y <= 2100) || !(m >= 1 && m <= 12)){ st.innerHTML = '⚠ Bulan/tahun tidak valid.'; return; }
+  const nm = `${String(m).padStart(2, '0')}. DSP ${EFF_MONTH_NAMES[m - 1]} ${y}`;
+  const pw = prompt(`Buat file "${nm}" di folder Drive?\nKalau file itu sudah ada, tidak dibuat ulang.\n\nMasukkan password admin:`);
+  if(pw === null) return;
+  st.innerHTML = `⏳ ${planEsc(nm)}… (bisa sampai 1–2 menit)`;
+  try{
+    const j = await dspScript({ action: 'createMonth', year: y, mon: m, password: pw });
+    if(!j.ok) throw new Error(j.error || 'Gagal');
+    const hd = j.header ? (j.header.created ? `header ${j.header.created} tanggal` : 'header sudah lengkap') : '';
+    const tb = j.tabs ? (j.tabs.created ? `${j.tabs.created} tab harian` : 'tab harian sudah lengkap') : '';
+    const warn = [j.headerError ? 'header: ' + j.headerError : '', j.tabsError ? 'tab: ' + j.tabsError : ''].filter(Boolean).join(' · ');
+    st.innerHTML = `${warn ? '⚠' : '✅'} ${planEsc(nm)} · ${j.dibuat ? 'file baru' : 'file sudah ada'}${hd ? ' · ' + hd : ''}${tb ? ' · ' + tb : ''}${warn ? '<br>' + planEsc(warn) : ''}`
+      + (j.seedDari ? `<br>Group diteruskan dari ${planEsc(j.seedDari)}.` : '<br>⚠ File bulan sebelumnya tidak terbaca, jadi urutan Group memakai bawaan. Cek header LAPORAN.');
+    effDiscAt = 0; await effLoad(true);
+  }catch(e){
+    st.innerHTML = '❌ ' + planEsc(String(e && e.message ? e.message : e));
+  }
+}
   const st = document.getElementById('dspYearStatus'); if(!st) return;
   if(!DSP_WRITE_URL){ st.innerHTML = '⚠ Skrip DSP (DSP_WRITE_URL) belum diatur.'; return; }
   const y = Number((document.getElementById('dspYearIn') || {}).value);
@@ -11105,7 +11128,7 @@ Object.assign(window, {
   uploadToDrive, fabSaveDrive, histFilterChanged, histBuildIndexUI, histMarkResults, histResetFilter, openHistory, openHistoryGuarded, closeHistory, loadFromDrive, deleteHistoryFile, deleteAllHistory, deleteSelectedHistory, shareSelectedHistory, importHistoryFiles,
   generateAndUploadWeeklyRecap, generateAndUploadMonthlyRecap, closeRecap, setRecapMode, showPeriodRecap, downloadPeriodRecapXlsx, toggleRecapMachine, clearRecapMachines, setRecapSort,
   toggleSheetSync, sheetSyncOnce, showPage, showSub, doLogin, doGoogleLogin, pickCamera, bioLogin, shareTextWA, shareImageWA, effShareWA, installApp, generateLaporan, setLaporanLine, loadDash, resetAllData, doLogout,
-  effToggleResult, dspFind, dspCreateYear, dspSave, dspClear, dspGrpChange, dspShiftChange, dspDateChange,
+  effToggleResult, dspFind, dspCreateYear, dspCreateMonth, dspSave, dspClear, dspGrpChange, dspShiftChange, dspDateChange,
   effLoad, effGrant, effPickMonth, effAuto, effSetRange, effPickShift, effSetSort, effQuick, effToggle, effGenImage, effDownloadImage, effCopyImage, openWaImport, closeWaImport, waReadPaste, waRunParse, waApply, openPbImport, closePbImport, runPbOcr, pbRowSet, pbRowSku, importPbRows,
   checkPalletHold, updateRework, updateReworkDe, removeRework, addReworkManual, saveReworkToDrive, loadReworkFromDrive,
   updateReworkPallet, addReworkPallet, removeReworkPallet, openReworkList, closeReworkList, generateAndUploadReworkReport, regenerateReworkExpiry, addReworkToWorksheet,
