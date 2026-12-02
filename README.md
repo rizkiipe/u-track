@@ -302,6 +302,15 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Daftar **Per mesin DE** tetap terbuka saat dashboard menyegarkan data (kartu tidak digambar ulang bila isinya sama, dan status buka/tutup diingat).
 - Teknis: fungsi berawalan `cmp` di `www/index.html` (`cmpStats`, `cmpMerge`, `cmpLoad`, `cmpRender`); data dibaca lewat `loadReportsForDate` yang sama dengan pencarian Kode Box (cache 60 detik). Tidak ada perubahan Java.
 
+## Perubahan 1.5.12
+
+**Perbaikan Dashboard Rework/Repair yang tidak muncul (Planning -> Rework Robot)**
+- Dashboard Rework/Repair (ringkasan, chip bulan, grafik alasan/mesin/SKU, dan daftar laporan selesai) tidak tampil di bawah tombol "Add to Worksheet". Hanya chip lompat cepat ("Alasan Ditahan", "Per Mesin DE", "SKU Terbanyak") yang terlihat, tanpa isi.
+- Penyebabnya salah ketik di CSS: selector `#rwDash` tertulis tanpa `.de-card` di lima aturan gaya futuristik (gradient kartu, garis `::before`, dan warna border `.lancar`, `.progress`, `.belum`). Akibatnya seluruh wadah dashboard ikut menerima gaya garis hiasan `position:absolute; height:1px; overflow:hidden`, sehingga tingginya menjadi 1 piksel dan semua isinya terpotong.
+- Perbaikan: `#rwDash` yang berdiri sendiri dihapus dari kelima aturan itu. Gaya kartu tetap berlaku lewat `#rwDash .de-card` yang sudah ada di tiap aturan, jadi tampilan kartu di dalam dashboard tidak berubah.
+- Cara memakai: buka Planning -> Rework Robot, tekan **Muat Laporan**. Data diambil dari `Laporan-Rework-Selesai-<tahun>.xlsx` di Drive, jadi dashboard baru terisi setelah dimuat.
+- Teknis: hanya perubahan CSS di `www/index.html`, tanpa perubahan Java maupun logika JS.
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
