@@ -8741,7 +8741,12 @@ function effSetStatus(h){ const el = document.getElementById('effStatus'); if(el
 function effPickMonth(k){
   if(!EFF_FILES[k]) return;
   effMonth = k; effFileId = EFF_FILES[k]; effData = null; effFrom = effTo = '';
-  effInitUi(); effLoad();
+  effInitUi();
+  if(effCacheLoad(k)){
+    effFitRange(); effRender();
+    if(effFresh()){ effSetStatus('📦 Data tersimpan (' + effAgeTxt() + ')'); return; }
+  }
+  effLoad();
 }
 function effInitUi(){
   const sel = document.getElementById('effMonthSel');
@@ -9077,7 +9082,47 @@ async function effGrant(){
   try{ effSetStatus('Meminta izin Google…'); await getAccessToken(true); effDiscAt = 0; effLoad(true); }
   catch(e){ effSetStatus('🔴 ' + planEsc(e && e.message ? e.message : 'Izin tidak diberikan')); }
 }
-function effAuto(){ if(effAutoDone || effBusy) return; effAutoDone = true; effLoad(); }
+/* ---- Cache Efisiensi Mesin (tersimpan di HP) ---- */
+const EFF_CACHE_KEY = 'eff_cache_v1', EFF_STALE_MS = 10 * 60 * 1000;
+function effCacheAll(){ try{ return JSON.parse(localStorage.getItem(EFF_CACHE_KEY) || '{}') || {}; }catch(e){ return {}; } }
+function effCacheSave(){
+  if(!effData) return;
+  try{
+    const all = effCacheAll();
+    all[effMonth] = { at: effData.at, data: effData, sched: effSched };
+    const keys = Object.keys(all).sort();
+    while(keys.length > 3) delete all[keys.shift()];   // simpan maks. 3 bulan
+    localStorage.setItem(EFF_CACHE_KEY, JSON.stringify(all));
+    localStorage.setItem('eff_files', JSON.stringify(EFF_FILES));
+  }catch(e){}
+}
+function effSaveView(){
+  try{ localStorage.setItem('eff_view', JSON.stringify({ month: effMonth, from: effFrom, to: effTo, shift: effShift, sort: effSort })); }catch(e){}
+}
+function effCacheLoad(month){
+  const c = effCacheAll()[month];
+  if(!c || !c.data || !Array.isArray(c.data.days) || !c.data.days.length) return false;
+  effData = c.data; effSched = c.sched || {};
+  return true;
+}
+function effFitRange(){   // pastikan rentang tanggal valid untuk data yang dimuat
+  if(!effData) return;
+  const tabs = effData.days.map(d => d.tab), act = effData.days.filter(d => d.total > 0);
+  const last = (act.length ? act[act.length - 1] : effData.days[effData.days.length - 1]).tab;
+  if(!tabs.includes(effFrom)) effFrom = tabs[0];
+  if(!tabs.includes(effTo)) effTo = last;
+}
+const effFresh = () => !!(effData && effData.at && Date.now() - effData.at < EFF_STALE_MS);
+const effAgeTxt = () => { const m = Math.max(1, Math.round((Date.now() - effData.at) / 60000)); return m < 60 ? m + ' menit lalu' : Math.floor(m / 60) + ' jam lalu'; };
+function effAuto(){
+  if(effAutoDone || effBusy) return; effAutoDone = true;
+  if(effData){
+    effRender();
+    if(effFresh()){ effSetStatus('📦 Data tersimpan (' + effAgeTxt() + ') · tekan Muat Ulang untuk memperbarui'); return; }
+    effSetStatus('📦 Data tersimpan (' + effAgeTxt() + ') · memperbarui…');
+  }
+  effLoad();
+}
 
 // ---- sumber data: Sheets API dulu; kalau file .xlsx (bukan Google Sheet asli) pakai unduh Drive + ExcelJS ----
 function effWsRows(ws){
@@ -9190,6 +9235,7 @@ async function effLoad(force){
     if(!days.some(d => d.tab === effFrom)) effFrom = days[0].tab;
     if(!days.some(d => d.tab === effTo)) effTo = last;
     effRender();
+    effCacheSave();
     effSetStatus(`🟢 ${new Date().toLocaleTimeString('id-ID')} · ${days.length} tanggal · ${act.length} hari ada produksi${effDiscNote ? ' · ' + effDiscNote : ''}`
       + (grantNeeded ? `<br>⚠ Bulan lain belum bisa dicari otomatis: izin baca folder Drive belum diberikan. <button class="icon-btn" onclick="effGrant()">Izinkan akses folder DSP</button>` : ''));
   }catch(err){
@@ -9393,6 +9439,7 @@ function effRender(){
       </details>`}
     </div>`;
   }).join('') || '<div class="hist-empty">Belum ada data.</div>';
+  effSaveView();
   if(effImgBlob) effImgSchedule();   // gambar sudah pernah dibuat -> ikut diperbarui saat filter berubah
 }
 
@@ -9551,7 +9598,22 @@ async function effCopyImage(btn){
     if(btn){ btn.textContent = '✓ Tersalin'; setTimeout(() => btn.innerHTML = old, 1600); }
   }catch(e){ if(btn){ btn.textContent = 'Browser menolak — pakai Unduh'; setTimeout(() => btn.innerHTML = old, 2200); } }
 }
+(function effRestore(){
+  try{
+    const f = JSON.parse(localStorage.getItem('eff_files') || '{}') || {};
+    Object.keys(f).forEach(k => { if(!EFF_FILES[k]) EFF_FILES[k] = f[k]; });   // daftar bulan DSP yang pernah ditemukan
+    const v = JSON.parse(localStorage.getItem('eff_view') || 'null');
+    if(v && EFF_FILES[v.month]){
+      effMonth = v.month; effFileId = EFF_FILES[v.month];
+      if(effCacheLoad(effMonth)){
+        effFrom = v.from || ''; effTo = v.to || ''; effShift = v.shift || 'ALL'; effSort = v.sort || 'sheet';
+        effFitRange();
+      }
+    }
+  }catch(e){}
+})();
 effInitUi();
+if(effData){ try{ effRender(); }catch(e){ console.error('effRestore', e); } }
 
 /* ===================== ANDROID (Capacitor) ===================== */
 const OAUTH_REDIRECT = 'https://__HOST__/oauth-callback.html';
