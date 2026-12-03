@@ -336,6 +336,24 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Dihapus elemen dan gaya `#modalBg`, `#imageModalBg`, `#historyModal` yang selalu disembunyikan CSS, beserta fungsi `generateReport`, `closeModal`, `closeImageModal`. Tidak ada perubahan tampilan.
 - Teknis: kunci localStorage `utrack_dp_act`, `utrack_cmp`; fungsi `dpActSave`, `dpActStale`, `dpActAuto`, `cmpPersist`, `cmpRestore`. Tanpa perubahan Java.
 
+## Perubahan 1.5.16
+
+**Analisis downtime lanjutan (Filling-DE → Database → Rekap Downtime Detail)**
+- Bagian baru **Analisis lanjutan downtime** di bawah rekap: ringkasan kejadian, MTTR, MTBF, dan availability, plus temuan otomatis (penyumbang 80%, mesin dengan MTBF terendah, masalah berulang terbesar).
+- **Pareto** per kategori dan per keterangan (10 teratas); batang merah menandai penyumbang sampai 80% total.
+- **MTBF · MTTR · Availability per mesin**. MTBF = jam produktif (Eff Hr − Unplanned) ÷ jumlah kejadian; MTTR = rata-rata lama tiap kejadian.
+- **Pola waktu** (per shift dan menurut jam mulai), **masalah berulang** (mesin + keterangan sama, minimal 2x), dan **5 kejadian terpanjang**.
+- Hanya downtime unplanned, mengikuti periode dan filter mesin yang dipilih. Downtime yang melewati 00.00 dihitung satu kejadian.
+- **Unduh Excel** menambah sheet Pareto Kategori, Pareto Keterangan, dan MTBF-MTTR.
+
+**Draf otomatis lebih ringan**
+- Draf Entry Filling-DE kini disimpan 2 detik setelah ada perubahan, bukan tiap 4 detik, dan tetap disimpan saat app ke latar belakang atau ditutup.
+- Foto draf disimpan terpisah di IndexedDB (hanya saat foto berubah), sehingga draf teks kecil dan tidak menahan layar. Foto tetap ikut pulih saat draf dibuka lagi.
+
+**Perbaikan struktur halaman**
+- Dihapus elemen `pg-plan` ganda yang bersarang di halaman Planning. Ditambah `scripts/check-ids.mjs` untuk mendeteksi id ganda.
+- Teknis: fungsi `dtAnalyze`, `dtAnalysisHtml`, `draftPhotosSync`, `draftHydrate`, `draftDirty`; database IndexedDB `utrack_draft`. Tanpa perubahan Java.
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
