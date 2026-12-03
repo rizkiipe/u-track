@@ -324,6 +324,18 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Berpindah bulan memakai cache bulan itu bila ada dan masih segar.
 - Teknis: kunci localStorage `eff_cache_v1`, `eff_files`, `eff_view`; fungsi `effCacheSave`, `effCacheLoad`, `effFitRange`, `effRestore`. Hanya perubahan di `www/index.html`, tanpa perubahan Java.
 
+## Perubahan 1.5.15
+
+**Daily Planning dan Perbandingan Shift: data tersimpan di HP, tidak muat ulang tiap app dibuka**
+- Sebelumnya hasil **Muat aktual DSP** (Plan vs Aktual) hanya ada di memori dan hilang setiap app ditutup. Impor Excel baru juga ikut mengosongkannya. Kini aktual per bulan disimpan di HP (maks. 3 bulan) dan langsung tampil saat tab dibuka.
+- Pembaruan hanya bila perlu: app membaca waktu terakhir file DSP diubah di Drive dan hanya mengunduh bila file berubah. Pengecekan otomatis berjalan bila sudah login Google dan data berumur lebih dari 10 menit; bulan lampau yang sudah final tidak dicek lagi. Tombol **Periksa pembaruan DSP** tetap ada. Bila gagal (offline atau sesi Google habis), data tersimpan tetap tampil.
+- Kartu **Perbandingan Shift** (Dashboard Filling-DE) juga tersimpan di HP (tanpa foto) dan baru diperbarui otomatis bila lebih dari 30 menit.
+- **Bersihkan cache** di Pengaturan kini juga menghapus cache Daily Planning, Perbandingan Shift, dan Efisiensi Mesin.
+
+**Pembersihan kode mati**
+- Dihapus elemen dan gaya `#modalBg`, `#imageModalBg`, `#historyModal` yang selalu disembunyikan CSS, beserta fungsi `generateReport`, `closeModal`, `closeImageModal`. Tidak ada perubahan tampilan.
+- Teknis: kunci localStorage `utrack_dp_act`, `utrack_cmp`; fungsi `dpActSave`, `dpActStale`, `dpActAuto`, `cmpPersist`, `cmpRestore`. Tanpa perubahan Java.
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
