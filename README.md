@@ -317,6 +317,15 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Posisi disimpan di memori saja. Kalau aplikasi ditutup lalu dibuka lagi, posisi kembali ke atas.
 - Tombol "Kembali" di Pengaturan dan tombol lain yang memanggil showPage ikut memulihkan posisi terakhir. Itu sesuai maksud Anda, dan tidak perlu diubah.
 
+## Perubahan 1.5.14
+
+**Efisiensi Mesin: data tersimpan di HP, tidak muat ulang tiap app dibuka**
+- Sebelumnya data Efisiensi Mesin hanya ada di memori, sehingga setiap APK dibuka, menu Efisiensi memuat ulang dari Google Sheet DSP (termasuk mencari file bulan di Drive dan meminta login Google). Kini hasil muat disimpan per bulan di HP (maks. 3 bulan terakhir).
+- Saat menu dibuka, data tersimpan langsung tampil. Muat ulang otomatis hanya bila data lebih tua dari 10 menit; selama memperbarui, data lama tetap terlihat, dan bila gagal (offline atau sesi Google habis) data lama tidak hilang. Tombol **Muat Ulang** tetap memaksa ambil data baru.
+- Pilihan tampilan ikut diingat: bulan, rentang tanggal, filter shift, dan urutan sterilizer. Daftar bulan DSP yang pernah ditemukan juga diingat, jadi bulan terbaru langsung muncul di dropdown.
+- Berpindah bulan memakai cache bulan itu bila ada dan masih segar.
+- Teknis: kunci localStorage `eff_cache_v1`, `eff_files`, `eff_view`; fungsi `effCacheSave`, `effCacheLoad`, `effFitRange`, `effRestore`. Hanya perubahan di `www/index.html`, tanpa perubahan Java.
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
