@@ -1,0 +1,36 @@
+name: Terapkan patch
+on:
+  workflow_dispatch:
+    inputs:
+      patch:
+        description: Nama file patch di folder utama repo
+        default: patch-1.5.16.py
+        required: true
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    env:
+      PATCH: ${{ inputs.patch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Terapkan patch
+        run: python3 "$PATCH" www/index.html
+      - name: Cek id ganda
+        run: node scripts/check-ids.mjs www/index.html
+      - name: Cek handler tombol
+        run: node scripts/check-handlers.mjs www/index.html
+      - name: Tes logika
+        run: node --test tests/logic.test.mjs
+      - name: Bersihkan lalu commit
+        run: |
+          rm -f "$PATCH" www/index.html.bak
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -m "Terapkan $PATCH"
+          git push
