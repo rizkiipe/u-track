@@ -6412,19 +6412,38 @@ window.addEventListener('load', syncTopbarHeight);
 syncTopbarHeight();
 
 let curPage = 'de', histUnlocked = false, histAsked = false;
+
+/* Ingat posisi scroll per halaman + sub-tab */
+const scrollMem = {};
+function scrollKeyOf(p){
+  const sub = document.querySelector('#pg-' + p + ' .sub.on');
+  return p + '/' + (sub ? sub.id : '');
+}
+function scrollRestore(key){
+  const y = scrollMem[key] || 0;
+  window.scrollTo(0, y);
+  if(y){
+    requestAnimationFrame(() => window.scrollTo(0, y));
+    setTimeout(() => window.scrollTo(0, y), 120);
+    setTimeout(() => window.scrollTo(0, y), 450);
+  }
+}
+
 function showPage(p){
+  scrollMem[scrollKeyOf(curPage)] = window.scrollY;
   curPage = p;
   document.querySelectorAll('.page').forEach(e => e.classList.toggle('on', e.id === 'pg-' + p));
   document.querySelectorAll('#botnav button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
-  window.scrollTo(0, 0);
   jbSchedule();
+  scrollRestore(scrollKeyOf(p));
   if(p === 'proc') setTimeout(pmCheckDate, 300);
 }
 function showSub(p, s){
+  if(p === curPage) scrollMem[scrollKeyOf(p)] = window.scrollY;
   document.querySelectorAll('#pg-' + p + ' .sub').forEach(e => e.classList.toggle('on', e.id === 'sub-' + s));
   document.querySelectorAll('#pg-' + p + ' .subtabs button').forEach(b => b.classList.toggle('on', b.dataset.s === s));
-  window.scrollTo(0, 0);
   jbSchedule();
+  scrollRestore(scrollKeyOf(p));
   if(s === 'laporan'){ reportImageGroup = 'all'; renderReportText(); if(deEntries.some(d => d.deNumber)) generateDeImage(); }
   if(s === 'dash'){ updateSummary(); cmpAuto(); }
   if(s === 'dplan') dpRender();
