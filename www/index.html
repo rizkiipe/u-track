@@ -264,14 +264,8 @@
   .img-tabs{display:none;gap:6px;margin-top:8px;}
   .img-tabs button{flex:1;padding:8px 10px;border-radius:7px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;}
   .img-tabs button.on{border-color:var(--cyan);background:var(--cyan);color:var(--on-cyan);}
-  #imageModalBg .modal-actions{flex-wrap:wrap;}
   @media (max-width:520px){ .img-mode-opts{grid-template-columns:1fr;} }
   /* --- preview gambar dibuat besar --- */
-  #imageModalBg{align-items:center;padding:1.5vh 1vw;}
-  #imageModalBg .modal{max-width:min(1400px,98vw);height:96vh;max-height:96vh;border-radius:12px;}
-  #imageModalBg .modal-head{padding:10px 16px;}
-  #imageModalBg .modal-body{flex:1;min-height:0;overflow:auto;padding:10px;background:var(--stage);}
-  #imageModalBg .modal-actions{padding:10px 16px;}
   .img-mode{padding:8px 16px;}
   .img-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}
   .opt-toggle{flex:1;min-width:220px;text-align:left;padding:8px 10px;border-radius:7px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);font:inherit;font-size:12.5px;cursor:pointer;}
@@ -285,7 +279,6 @@ body{padding-bottom:96px}
 input,textarea{border-radius:10px}
 select{border-radius:14px}
 .de-card{border-radius:14px}
-#modalBg,#imageModalBg,#historyModal{display:none!important}
 #topbar{position:sticky;top:0;z-index:20;background:var(--hdr-bg);border-top:3px solid var(--cyan);border-bottom:1px solid var(--line);padding:14px 16px;display:flex;align-items:center;gap:8px}
 .brand{font-family:'Big Shoulders Display',sans-serif;font-weight:800;letter-spacing:.08em;font-size:26px;margin-right:auto}.brand b{color:var(--cyan)}
 /* ===== Logo U-Track: latar bentuk gerhana (eclipse) + orbit ===== */
@@ -1235,7 +1228,6 @@ html[data-theme="light"] .fx-chip{background:rgba(var(--acc-rgb),.10);color:var(
 </div>
 
 
-<div id="modalBg"></div><div id="imageModalBg"></div>
 
 <script type="module">
 // Daftar kategori problem di Entry (urut abjad)
@@ -3670,12 +3662,10 @@ function histMarkResults(){
 }
 
 async function openHistory(){
-  const modal = document.getElementById('historyModal');
   const list = document.getElementById('historyList');
   selectedHistoryFileIds = new Set();
   updateSelectedHistoryDeleteButton();
   list.innerHTML = '<div class="hist-empty">Memuat…</div>';
-  modal.classList.add('open');
   try{
     histFiles = await getHistoryFiles();
     histPopulateFilters();
@@ -3727,7 +3717,7 @@ async function loadFromDrive(fileId){
   }
 }
 
-function closeHistory(){ document.getElementById('historyModal').classList.remove('open'); showSub('de','entry'); }
+function closeHistory(){ showSub('de','entry'); }
 
 async function deleteHistoryFile(fileId, fileName){
   const pw = prompt('Masukkan password untuk menghapus Riwayat:');
@@ -5381,7 +5371,6 @@ async function generateDeImage(){
     if(!reportParts[activeReportPart]) activeReportPart = 'report';
     refreshImageUi();
     setImagePart(activeReportPart);
-    document.getElementById('imageModalBg').classList.add('open');
     if(reportImageMode === 'split' && !parts.attach) showStatus('ℹ Tidak ada foto di form, jadi gambar lampiran tidak dibuat (hanya laporan)', 'info');
     else showStatus(parts.attach ? '✓ 2 gambar siap: laporan + lampiran foto' : '✓ Gambar laporan siap', 'success');
   }catch(err){
@@ -5450,8 +5439,6 @@ function setImagePart(key){
   document.getElementById('btnDlPng').textContent = (reportParts.attach ? (key === 'attach' ? '⬇ Unduh lampiran .png' : '⬇ Unduh laporan .png') : '⬇ Unduh .png');
   document.getElementById('btnWaImg').textContent = (reportParts.attach ? (key === 'attach' ? '🟢 Kirim Lampiran ke WhatsApp' : '🟢 Kirim Laporan ke WhatsApp') : '🟢 Kirim ke WhatsApp');
 }
-
-function closeImageModal(){ document.getElementById('imageModalBg').classList.remove('open'); }
 
 // Klik foto pada preview gambar -> zoom (lightbox)
 function photoAtEvent(e){
@@ -5763,13 +5750,6 @@ function setReportLine(line){
   reportLineFilter = line;
   renderReportText();
 }
-
-function generateReport(){
-  renderReportText();
-  document.getElementById('modalBg').classList.add('open');
-}
-
-function closeModal(){ document.getElementById('modalBg').classList.remove('open'); }
 
 function copyReport(){
   const text = document.getElementById('outputText').textContent;
@@ -6566,7 +6546,7 @@ window.addEventListener('resize', () => { try{ jbBuild(); }catch(_){} });
     btns[n].scrollIntoView({ block: 'nearest', inline: 'center' });
   }, { passive: true });
 })();
-function generateLaporan(){ reportImageGroup = 'all'; generateReport(); generateDeImage(); }
+function generateLaporan(){ reportImageGroup = 'all'; renderReportText(); generateDeImage(); }
 function setLaporanLine(l){ setReportLine(l); setImageLine(l); }
 function loadDash(){
   histUnlocked = true;   // membuka Database/Riwayat tidak lagi minta password (hapus/timpa tetap minta)
@@ -10371,8 +10351,8 @@ async function openSettings(){
   cacheInfo();
   q('#setClr').onclick = () => {
     if(!confirm('Bersihkan cache data di HP ini? (indeks kode box, laporan Proses per week, planning). Draft laporan tidak terhapus.')) return;
-    ['dj_hist', 'dj_pm', 'pm_wc_v2', 'pm_dash_v1', 'planCache'].forEach(k => { try{ localStorage.removeItem(k); }catch(e){} });
-    DJ.mem = {}; pmWC = { wk: 0, at: 0, files: {} }; PMDP = { y: 0, wk: 0, tab: '', rows: [], at: 0, ts: 0 }; pmWCD = { y: 0, wk: 0, at: 0, ts: 0, files: {} };
+    ['dj_hist', 'dj_pm', 'pm_wc_v2', 'pm_dash_v1', 'planCache', 'utrack_dp_act', 'utrack_cmp', 'eff_cache_v1'].forEach(k => { try{ localStorage.removeItem(k); }catch(e){} });
+    DP.act = {}; CMP.key = ''; CMP.prev = []; DJ.mem = {}; pmWC = { wk: 0, at: 0, files: {} }; PMDP = { y: 0, wk: 0, tab: '', rows: [], at: 0, ts: 0 }; pmWCD = { y: 0, wk: 0, at: 0, ts: 0, files: {} };
     cacheInfo(); showStatus('✓ Cache dibersihkan — dimuat ulang saat dibutuhkan', 'success');
   };
   q('#setAcc').onclick = () => openAccessCheck();
@@ -10575,6 +10555,19 @@ function effShareWA(){
 
 /* ===================== PERBANDINGAN SHIFT (Dashboard Filling-DE): shift berjalan vs 2 shift sebelumnya dari laporan di Drive ===================== */
 const CMP = { key: '', prev: [], busy: false, msg: '', at: 0, open: false, html: '' };
+function cmpPersist(){
+  try{ localStorage.setItem('utrack_cmp', JSON.stringify({ key: CMP.key, at: CMP.at,
+    prev: CMP.prev.map(x => Object.assign({}, x, { entries: (x.entries || []).map(e => { const c = Object.assign({}, e); delete c.photo; return c; }) })) })); }catch(e){}
+}
+(function cmpRestore(){
+  try{
+    const c = JSON.parse(localStorage.getItem('utrack_cmp') || 'null');
+    if(c && c.key && Array.isArray(c.prev) && c.prev.length === 2){
+      CMP.key = c.key; CMP.prev = c.prev; CMP.at = c.at || 0;
+      CMP.msg = '📦 Tersimpan ' + new Date(CMP.at).toLocaleString('id-ID', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' });
+    }
+  }catch(e){}
+})();
 function cmpToggle(o){ CMP.open = !!o; }
 const CMP_MON = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 const cmpDl = iso => iso ? (+iso.slice(8, 10)) + ' ' + CMP_MON[(+iso.slice(5, 7)) - 1] : '-';
@@ -10630,6 +10623,7 @@ async function cmpLoad(force){
     }
     CMP.key = m.date + '|' + m.shift; CMP.prev = out; CMP.at = Date.now();
     CMP.msg = '🟢 Dimuat ' + new Date().toLocaleTimeString('id-ID');
+    cmpPersist();
   }catch(e){ CMP.msg = '🔴 ' + ((e && e.message) || 'Gagal memuat laporan Drive'); }
   finally{ CMP.busy = false; cmpRender(); }
 }
@@ -10637,7 +10631,7 @@ async function cmpLoad(force){
 function cmpAuto(){
   const m = cmpMeta();
   if(CMP.busy || !accessToken || window.__swiping || !m.date) return;
-  if(CMP.key !== m.date + '|' + m.shift || Date.now() - CMP.at > 5 * 60000) cmpLoad(false);
+  if(CMP.key !== m.date + '|' + m.shift || Date.now() - CMP.at > 30 * 60000) cmpLoad(false);
 }
 function cmpRender(){
   const host = document.getElementById('cmpHost'); if(!host) return;
@@ -10709,6 +10703,7 @@ function cmpRender(){
    Sumber: file "Daily_planning_Week_NN_YYYY.xlsx" (sheet DIALY PLANNING + rule + est fresmilk). Hasil baca disimpan di HP (maks. 6 week). */
 const DP_KEY = 'utrack_dp_plans', DP_SELKEY = 'utrack_dp_sel';
 const DP_DOW = ['Min','Sen','Sel','Rab','Kam','Jum','Sab'], DP_MON = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+const DP_ACT_KEY = 'utrack_dp_act', DP_ACT_STALE_MS = 10 * 60 * 1000;
 let DP = { plans:{}, sel:'', day:'', view:'plan', shift:0, act:{}, actBusy:false, actMsg:'' };
 const dpN = n => Math.round(Number(n) || 0).toLocaleString('id-ID');
 const dpIsErr = v => typeof v === 'string' && /^#(REF!|N\/A|VALUE!|DIV\/0!|NAME\?|NUM!|NULL!)/.test(v);
@@ -10826,6 +10821,7 @@ function dpParse(wb, fileName){
 // ---- simpan / muat ----
 function dpLoad(){
   try{ DP.plans = JSON.parse(localStorage.getItem(DP_KEY) || '{}') || {}; }catch(e){ DP.plans = {}; }
+  try{ DP.act = JSON.parse(localStorage.getItem(DP_ACT_KEY) || '{}') || {}; }catch(e){ DP.act = {}; }
   let sel = ''; try{ sel = localStorage.getItem(DP_SELKEY) || ''; }catch(e){}
   const keys = Object.keys(DP.plans).sort();
   DP.sel = DP.plans[sel] ? sel : (keys[keys.length - 1] || '');
@@ -10962,22 +10958,56 @@ async function dpOpenSource(id){
     return { tabs: wb.worksheets.map(w => w.name), async rowsOf(names){ return names.map(n => ({ name: n, rows: effWsRows(wb.getWorksheet(n)) })); } };
   }catch(e2){ throw new Error(`Tidak bisa membuka file DSP. (${apiErr}) / (${e2 && e2.message ? e2.message : e2})`); }
 }
-async function dpLoadActual(){
+function dpActSave(){
+  try{
+    const ks = Object.keys(DP.act).sort();
+    while(ks.length > 3) delete DP.act[ks.shift()];   // simpan maks. 3 bulan
+    localStorage.setItem(DP_ACT_KEY, JSON.stringify(DP.act));
+  }catch(e){}
+}
+// bulan lampau yang sudah diambil setelah bulannya lewat = final, tidak perlu dimuat lagi
+function dpActStale(mk){
+  const a = DP.act[mk]; if(!a) return true;
+  if(mk < dpToday().slice(0, 7) && isoDateStr(new Date(a.at)).slice(0, 7) > mk) return false;
+  return Date.now() - (a.chk || a.at || 0) > DP_ACT_STALE_MS;
+}
+function dpActAuto(){
+  const p = dpCur(); if(!p || DP.actBusy || window.__swiping) return;
+  if(!(accessToken || IS_NATIVE)) return;
+  if(Date.now() - (DP.actTry || 0) < 60000) return;
+  const months = [...new Set(p.days.filter(d => d.rows.length).map(d => d.date.slice(0, 7)))];
+  if(!months.some(m => dpActStale(m))) return;
+  DP.actTry = Date.now(); dpLoadActual(false, true);
+}
+async function dpLoadActual(force, quiet){
   const p = dpCur(); if(!p || DP.actBusy) return;
-  DP.actBusy = true; DP.actMsg = 'Menghubungkan ke Google…'; dpRender();
+  DP.actBusy = true; if(!quiet) DP.actMsg = 'Menghubungkan ke Google…'; dpRender();
   try{
     const months = [...new Set(p.days.filter(d => d.rows.length).map(d => d.date.slice(0, 7)))];
+    let fetched = 0;
     for(const mk of months){
       if(!EFF_FILES[mk]) throw new Error(`File DSP ${effMonthLabel(mk)} belum terdaftar di app. Buka menu Efisiensi Mesin sekali agar file bulan itu ditemukan, lalu coba lagi.`);
-      DP.actMsg = 'Mengambil DSP ' + effMonthLabel(mk) + '…'; dpRender();
+      await getAccessToken();
+      // cek murah: waktu terakhir file DSP diubah; kalau sama dengan cache, tidak perlu unduh ulang
+      let mt = '';
+      try{ mt = ((await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${EFF_FILES[mk]}?fields=modifiedTime&supportsAllDrives=true`)).json()).modifiedTime) || ''; }
+      catch(e){ if(isNetErr(e)) throw e; }
+      const old = DP.act[mk];
+      if(!force && old && mt && old.mt === mt){ old.chk = Date.now(); continue; }
+      if(!quiet){ DP.actMsg = 'Mengambil DSP ' + effMonthLabel(mk) + '…'; dpRender(); }
       const src = await dpOpenSource(EFF_FILES[mk]);
       const tabs = src.tabs.filter(t => /^\d{1,2}$/.test(String(t).trim()));
       const got = await src.rowsOf(tabs), days = {};
       got.forEach(g => { days[String(g.name).trim().padStart(2, '0')] = effParseTab(g.rows).fm; });
-      DP.act[mk] = { days, at: Date.now() };
+      DP.act[mk] = { days, at: Date.now(), chk: Date.now(), mt };
+      fetched++;
     }
-    DP.actMsg = '🟢 Aktual dimuat ' + new Date().toLocaleTimeString('id-ID');
-  }catch(e){ DP.actMsg = '🔴 ' + ((e && e.message) || 'Gagal memuat aktual'); }
+    dpActSave();
+    const t = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    DP.actMsg = fetched ? '🟢 Aktual diperbarui ' + t : '🟢 Aktual sudah terbaru (DSP tidak berubah) · dicek ' + t;
+  }catch(e){
+    DP.actMsg = '🔴 ' + ((e && e.message) || 'Gagal memuat aktual') + (Object.keys(DP.act).length ? ' — memakai data tersimpan' : '');
+  }
   finally{ DP.actBusy = false; dpRender(); }
 }
 function dpActFor(g, date){
@@ -11040,7 +11070,7 @@ function dpViewPlan(p){
 function dpViewAct(p){
   const today = dpToday(), loaded = !!DP.act[DP.day.slice(0, 7)];
   let h = dpCard('Plan vs Aktual', dpMuted('Aktual = liter per FM dari Google Sheet DSP (sama dengan menu Efisiensi Mesin), dijumlah per sterilizer. Rencana dari Excel: shift 1 = 05.30–13.30, shift 2 = 13.30–21.30, shift 3 = 21.30–05.30.')
-    + `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn-secondary" style="border-radius:10px;padding:10px 14px;cursor:pointer" onclick="dpLoadActual()" ${DP.actBusy ? 'disabled' : ''}>🔄 Muat aktual DSP</button></div><div style="font-size:12px;color:var(--muted);margin-top:8px">${planEsc(DP.actMsg || (loaded ? 'Aktual sudah dimuat.' : 'Tekan Muat aktual DSP.'))}</div>`);
+    + `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn-secondary" style="border-radius:10px;padding:10px 14px;cursor:pointer" onclick="dpLoadActual()" ${DP.actBusy ? 'disabled' : ''}>🔄 Periksa pembaruan DSP</button></div><div style="font-size:12px;color:var(--muted);margin-top:8px">${planEsc(DP.actMsg || (loaded ? '📦 Aktual tersimpan di HP' + (DP.act[DP.day.slice(0, 7)] ? ' (dicek ' + new Date(DP.act[DP.day.slice(0, 7)].chk || DP.act[DP.day.slice(0, 7)].at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ')' : '') : 'Tekan Muat aktual DSP.'))}</div>`);
   if(!loaded) return h;
   // ringkasan week sampai hari ini
   let pl = 0, ac = 0;
@@ -11107,6 +11137,7 @@ function dpRender(){
     h += ({ plan: dpViewPlan, act: dpViewAct, chk: dpViewChk, chg: dpViewChg, fm: dpViewFm }[DP.view] || dpViewPlan)(p);
   }
   host.innerHTML = h;
+  if(DP.view === 'act') dpActAuto();
 }
 
 // ---- aksi ----
@@ -11120,7 +11151,7 @@ async function dpImportFile(ev){
     const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await f.arrayBuffer());
     const p = dpParse(wb, f.name);
     if(DP.plans[p.key] && !confirm(`Rencana Week ${p.week} ${p.year} sudah ada. Timpa dengan file ini?`)){ dpRender(); return; }
-    DP.plans[p.key] = p; DP.sel = p.key; DP.day = ''; DP.act = {}; DP.actMsg = ''; dpSave();
+    DP.plans[p.key] = p; DP.sel = p.key; DP.day = ''; DP.actMsg = ''; dpSave();
     const n = p.days.reduce((a, d) => a + d.rows.length, 0), tot = p.days.reduce((a, d) => a + d.rows.reduce((b, r) => b + r.vol, 0), 0);
     showStatus(`✓ Week ${p.week}: ${n} baris rencana, ${dpN(tot)} L`, 'success');
     DP.view = 'plan'; dpRender();
@@ -11205,7 +11236,7 @@ Object.assign(window, {
   addDE, addProductSeg, addAllDE, clearDEList, addDE1, addDE2, addDE3, removeDE, addProblem, removeProblem, updateField, updateDeNumber, updateProblem, setStatus,
   updateMachineType, updateProductType, updateRunType, updateBoxCode, updateBoxCode2, regenerateExpiryFromLDate, handleTanggalChange, handleShiftChange, handleGroupChange,
   setDePhoto, removeDePhoto, closeLightbox, downloadInteractive, setImageMode, setImageLine, setImageLayout, zoomPreview, toggleImgOpts, setImagePart, downloadBothImages,
-  generateReport, setReportLine, closeModal, copyReport, copyReportGroup, copyImageGroup, setImageGroup, downloadTxt, saveJSON, loadJSON, generateDeImage, closeImageModal, copyImage, downloadImage,
+  setReportLine, copyReport, copyReportGroup, copyImageGroup, setImageGroup, downloadTxt, saveJSON, loadJSON, generateDeImage, copyImage, downloadImage,
   uploadToDrive, fabSaveDrive, histFilterChanged, histBuildIndexUI, histMarkResults, histResetFilter, openHistory, openHistoryGuarded, closeHistory, loadFromDrive, deleteHistoryFile, deleteAllHistory, deleteSelectedHistory, shareSelectedHistory, importHistoryFiles,
   generateAndUploadWeeklyRecap, generateAndUploadMonthlyRecap, closeRecap, setRecapMode, showPeriodRecap, downloadPeriodRecapXlsx, toggleRecapMachine, clearRecapMachines, setRecapSort,
   toggleSheetSync, sheetSyncOnce, showPage, showSub, doLogin, doGoogleLogin, pickCamera, bioLogin, shareTextWA, shareImageWA, effShareWA, installApp, generateLaporan, setLaporanLine, loadDash, resetAllData, doLogout,
@@ -11238,7 +11269,6 @@ Object.assign(window, {
 })();
 </script>
 
-<div id="historyModal"></div>
 
 <div class="modal-bg" id="pbImportModal">
   <div class="modal">
