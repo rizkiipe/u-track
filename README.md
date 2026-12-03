@@ -311,6 +311,12 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Cara memakai: buka Planning -> Rework Robot, tekan **Muat Laporan**. Data diambil dari `Laporan-Rework-Selesai-<tahun>.xlsx` di Drive, jadi dashboard baru terisi setelah dimuat.
 - Teknis: hanya perubahan CSS di `www/index.html`, tanpa perubahan Java maupun logika JS.
 
+## Perubahan 1.5.13
+
+**Perbaikan scroll recovery yg jika pindah halaman akan kembali ke atas sudah diperbaiki di update ini**
+- Posisi disimpan di memori saja. Kalau aplikasi ditutup lalu dibuka lagi, posisi kembali ke atas.
+- Tombol "Kembali" di Pengaturan dan tombol lain yang memanggil showPage ikut memulihkan posisi terakhir. Itu sesuai maksud Anda, dan tidak perlu diubah.
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
