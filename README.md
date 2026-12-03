@@ -314,8 +314,6 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 ## Perubahan 1.5.13
 
 **Perbaikan scroll recovery yg jika pindah halaman akan kembali ke atas sudah diperbaiki di update ini**
-- Posisi disimpan di memori saja. Kalau aplikasi ditutup lalu dibuka lagi, posisi kembali ke atas.
-- Tombol "Kembali" di Pengaturan dan tombol lain yang memanggil showPage ikut memulihkan posisi terakhir. Itu sesuai maksud Anda, dan tidak perlu diubah.
 
 ## Perubahan 1.5.14
 
