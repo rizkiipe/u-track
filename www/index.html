@@ -38,10 +38,26 @@
 <meta name="apple-mobile-web-app-title" content="U-Track">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Nunito:wght@400;600;700;800;900&family=Caveat:wght@700&display=swap" rel="stylesheet">
-<script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<link rel="stylesheet" href="vendor/fonts.css" id="fontsLocal">
+<script>
+/* Font lokal (vendor/fonts.css, dibuat oleh scripts/vendor-libs.mjs); bila tidak ada atau kosong, pakai Google Fonts. */
+(function(){
+  var l = document.getElementById('fontsLocal'), used = false;
+  function fb(){ if(used) return; used = true; l.href = 'https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Nunito:wght@400;600;700;800;900&family=Caveat:wght@700&display=swap'; }
+  l.addEventListener('error', fb);
+  l.addEventListener('load', function(){ try{ if(!l.sheet || !l.sheet.cssRules.length) fb(); }catch(e){} });
+})();
+/* Google Sign-In web hanya dibutuhkan di browser; di APK login memakai plugin native. */
+(function(){ if(window.IS_NATIVE) return; var g = document.createElement('script'); g.src = 'https://accounts.google.com/gsi/client'; g.async = true; document.head.appendChild(g); })();
+</script>
+<script src="vendor/exceljs.min.js" defer></script>
+<script>
+/* Cadangan: bila exceljs lokal tidak ada, ambil dari CDN setelah halaman siap (ExcelJS hanya dipakai saat tombol ditekan). */
+window.addEventListener('DOMContentLoaded', function(){
+  if(typeof ExcelJS !== 'undefined') return;
+  var s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'; document.head.appendChild(s);
+});
+</script>
 <style>
   :root{
     --bg:#0A0E17;
@@ -1337,9 +1353,9 @@ let selectedHistoryFileIds = new Set();
 let driveConfigured = !!GOOGLE_CLIENT_ID;
 
 function initDrive(){
-  if(!driveConfigured) return;
+  if(!driveConfigured || IS_NATIVE) return;   // di APK login Google lewat plugin native, skrip web tidak dipakai
   if(typeof google === 'undefined' || !google.accounts){
-    setTimeout(initDrive, 300);
+    setTimeout(initDrive, (initDrive._n = (initDrive._n || 0) + 1) < 40 ? 300 : 3000);
     return;
   }
   tokenClient = google.accounts.oauth2.initTokenClient({
@@ -6087,7 +6103,7 @@ function pbLoadScript(url){
   return new Promise((res, rej) => {
     if(document.querySelector(`script[data-lib="${url}"]`)) return res();
     const s = document.createElement('script');
-    s.src = url; s.dataset.lib = url; s.onload = () => res(); s.onerror = () => rej(new Error('Gagal memuat library OCR (cek koneksi internet)'));
+    s.src = url; s.dataset.lib = url; s.onload = () => res(); s.onerror = () => { s.remove(); rej(new Error('Gagal memuat library OCR (cek koneksi internet)')); };
     document.head.appendChild(s);
   });
 }
@@ -6130,6 +6146,30 @@ function openPbImport(){
 }
 function closePbImport(){ document.getElementById('pbImportModal').classList.remove('open'); }
 
+// OCR: pakai file lokal (vendor/tesseract, dibuat oleh scripts/vendor-libs.mjs) sehingga jalan offline;
+// bila file lokal tidak ada atau gagal, otomatis memakai CDN seperti sebelumnya.
+const PB_OCR_CDN = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+const pbAbs = p => new URL(p, location.href).href;   // worker butuh alamat penuh (alamat relatif akan salah di dalam worker)
+function pbTimeout(p, ms, msg){
+  let t;
+  return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(msg)), ms); })]).finally(() => clearTimeout(t));
+}
+async function pbMakeWorker(logger){
+  let fromCdn = false;
+  if(!window.Tesseract){
+    try{ await pbLoadScript(pbAbs('vendor/tesseract/tesseract.min.js')); }catch(e){}
+    if(!window.Tesseract){ await pbLoadScript(PB_OCR_CDN); fromCdn = true; }
+  }
+  if(!fromCdn){
+    try{
+      return await pbTimeout(Tesseract.createWorker('eng', 1, {
+        workerPath: pbAbs('vendor/tesseract/worker.min.js'), corePath: pbAbs('vendor/tesseract'), langPath: pbAbs('vendor/tesseract/lang'), logger
+      }), 40000, 'OCR lokal tidak merespons');
+    }catch(e){ console.warn('OCR lokal gagal, memakai CDN', e); }
+  }
+  return await Tesseract.createWorker('eng', 1, { logger });
+}
+
 async function runPbOcr(input){
   const f = input.files && input.files[0];
   if(!f) return;
@@ -6137,11 +6177,8 @@ async function runPbOcr(input){
   try{
     st.textContent = 'Menyiapkan foto…';
     const canvas = await pbPrepareImage(f);
-    st.textContent = 'Memuat mesin OCR (pertama kali agak lama)…';
-    await pbLoadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-    const worker = await Tesseract.createWorker('eng', 1, {
-      logger: m => { if(m.status === 'recognizing text') st.textContent = `Membaca foto… ${Math.round((m.progress || 0) * 100)}%`; }
-    });
+    st.textContent = 'Memuat mesin OCR…';
+    const worker = await pbMakeWorker(m => { if(m.status === 'recognizing text') st.textContent = `Membaca foto… ${Math.round((m.progress || 0) * 100)}%`; });
     await worker.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
     const { data } = await worker.recognize(canvas);
     await worker.terminate();
@@ -11413,21 +11450,43 @@ Object.assign(window, {
   ssMeta, ssSet, ssToggle, ssSetStatus, ssAddAct, ssSetAct, ssDelAct, ssAddPlan, ssSetPlan, ssDelPlan, ssAddUnit, ssDelUnit, ssReset, ssGenerate, ssCopy, ssWhatsApp
 });
 
-// Pas-kan angka di kotak neon: kalau masih meluap, kecilkan font sampai muat (aman untuk layar HP sempit)
+// Pas-kan angka di kotak neon: kalau meluap, kecilkan font sampai muat (aman untuk layar HP sempit).
+// Hemat: hanya mengamati wadah dashboard (bukan seluruh halaman), hanya mengukur ulang angka yang teks/lebarnya berubah,
+// dan memisahkan fase baca & tulis layout supaya browser tidak bolak-balik menghitung ulang tata letak.
 (function fxFitInit(){
-  let raf = 0;
+  const HOSTS = ['#sub-dash', '#sub-ster-dash', '#pmDash', '#planSummary', '#effSummary', '#rwSummary', '#recapDayOut'];
+  let sig = new WeakMap(), raf = 0;
   function fit(){
     raf = 0;
+    const todo = [];
     document.querySelectorAll('.fx-stat b').forEach(b => {
       if(!b.offsetParent) return;
-      b.style.fontSize = '';
-      let fs = parseFloat(getComputedStyle(b).fontSize);
-      while(b.scrollWidth > b.clientWidth + 1 && fs > 10){ fs -= 1; b.style.fontSize = fs + 'px'; }
+      const s = b.textContent + '|' + b.clientWidth;
+      if(sig.get(b) !== s) todo.push({ b, s });
+    });
+    if(!todo.length) return;
+    todo.forEach(t => { t.b.style.fontSize = ''; });                       // tulis
+    todo.forEach(t => {                                                     // baca
+      t.fs = parseFloat(getComputedStyle(t.b).fontSize); t.cw = t.b.clientWidth; t.sw = t.b.scrollWidth;
+    });
+    todo.forEach(t => {                                                     // tulis (perkiraan proporsional, satu langkah)
+      t.fs2 = t.fs;
+      if(t.sw > t.cw + 1){ t.fs2 = Math.max(10, Math.floor(t.fs * t.cw / t.sw)); t.b.style.fontSize = t.fs2 + 'px'; }
+    });
+    todo.forEach(t => {                                                     // koreksi bila masih meluap (jarang)
+      let fs = t.fs2;
+      while(t.b.scrollWidth > t.b.clientWidth + 1 && fs > 10){ fs -= 1; t.b.style.fontSize = fs + 'px'; }
+      sig.set(t.b, t.s);
     });
   }
   const queue = () => { if(!raf) raf = requestAnimationFrame(fit); };
-  new MutationObserver(queue).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+  const refit = () => { sig = new WeakMap(); queue(); };                    // font baru selesai dimuat -> lebar teks berubah
+  const mo = new MutationObserver(queue);
+  HOSTS.forEach(sel => { const el = document.querySelector(sel); if(el) mo.observe(el, { childList: true, subtree: true, characterData: true }); });
+  const mc = new MutationObserver(queue);                                   // pindah halaman / sub-tab = class .on berubah
+  document.querySelectorAll('.page, .sub').forEach(el => mc.observe(el, { attributes: true, attributeFilter: ['class'] }));
   window.addEventListener('resize', queue);
+  if(document.fonts){ document.fonts.addEventListener('loadingdone', refit); document.fonts.ready.then(refit); }
   queue();
 })();
 </script>
