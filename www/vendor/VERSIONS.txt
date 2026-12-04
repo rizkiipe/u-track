@@ -1,0 +1,3 @@
+exceljs 4.4.0 (cdnjs)
+tesseract.js 5.1.1 + tesseract.js-core (versi dari npm) + eng 4.0.0
+font: Google Fonts (latin, latin-ext), dibuat 2026-12-04T04:02:35.178Z
