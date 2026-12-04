@@ -354,6 +354,19 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Dihapus elemen `pg-plan` ganda yang bersarang di halaman Planning. Ditambah `scripts/check-ids.mjs` untuk mendeteksi id ganda.
 - Teknis: fungsi `dtAnalyze`, `dtAnalysisHtml`, `draftPhotosSync`, `draftHydrate`, `draftDirty`; database IndexedDB `utrack_draft`. Tanpa perubahan Java.
 
+## Perubahan 1.5.17
+
+**Pustaka dari CDN diganti file lokal (jalan offline, lebih cepat)**
+- ExcelJS, font (Big Shoulders Display, IBM Plex Sans/Mono, Nunito, Caveat), dan mesin OCR Tesseract beserta data bahasa kini dimuat dari folder `www/vendor/` yang ikut masuk ke APK. Fitur Impor dari Foto Tabel PB (OCR), unduh Excel, dan tampilan font tidak lagi bergantung internet.
+- Bila file lokal tidak ada atau gagal dimuat, app otomatis memakai CDN seperti sebelumnya (OCR lokal diberi batas 40 detik sebelum pindah ke CDN).
+- ExcelJS dimuat dengan `defer` sehingga tidak menahan tampilan awal.
+- Di APK, skrip Google Sign-In versi web tidak dimuat lagi, dan pengulangan `initDrive` tiap 0,3 detik dihentikan (login Google di APK memakai plugin native).
+- File dibuat oleh `scripts/vendor-libs.mjs` lewat workflow `vendor-libs.yml` (Actions → Unduh pustaka offline). Daftar versi di `www/vendor/VERSIONS.txt`.
+
+**Pengamat DOM lebih hemat (kotak angka dashboard)**
+- Sebelumnya pas-angka (`fxFitInit`) mengamati seluruh halaman dan mengukur ulang semua kotak angka pada hampir setiap perubahan tampilan, dengan baca-tulis layout bergantian. Kini hanya wadah dashboard yang diamati, hanya angka yang teks atau lebarnya berubah yang diukur ulang, dan fase baca dan tulis dipisah. Pengukuran diulang saat font selesai dimuat.
+- Teknis: tanpa perubahan Java.
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
