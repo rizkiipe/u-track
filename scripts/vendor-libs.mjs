@@ -47,7 +47,7 @@ async function main(){
 
   console.log('3/3 Tesseract OCR + data bahasa Inggris…');
   rmSync(TMP, { recursive: true, force: true }); mkdirSync(TMP);
-  execSync('npm init -y', { cwd: TMP, stdio: 'ignore' });
+  writeFileSync(join(TMP, 'package.json'), '{"name":"vendor-tmp","private":true}');   // bukan `npm init`: nama folder berawalan titik ditolak npm
   execSync('npm install --no-audit --no-fund tesseract.js@' + TESS + ' @tesseract.js-data/eng', { cwd: TMP, stdio: 'inherit' });
   const nm = join(TMP, 'node_modules');
   copy(join(nm, 'tesseract.js/dist/tesseract.min.js'), 'tesseract/tesseract.min.js');
