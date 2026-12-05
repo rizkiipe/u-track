@@ -367,6 +367,16 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Sebelumnya pas-angka (`fxFitInit`) mengamati seluruh halaman dan mengukur ulang semua kotak angka pada hampir setiap perubahan tampilan, dengan baca-tulis layout bergantian. Kini hanya wadah dashboard yang diamati, hanya angka yang teks atau lebarnya berubah yang diukur ulang, dan fase baca dan tulis dipisah. Pengukuran diulang saat font selesai dimuat.
 - Teknis: tanpa perubahan Java.
 
+## Perubahan 1.5.18
+
+**Rekap downtime memakai cache (harian / mingguan / bulanan)**
+- Sebelumnya setiap tekan **Tampilkan Rekap**, **Rekap Mingguan**, atau **Rekap Bulanan**, seluruh file laporan di Drive diunduh ulang. Kini isi tiap laporan disimpan di HP (dipadatkan, tanpa foto, maks. 200 laporan terbaru) dan hanya diunduh bila file baru atau berubah (id + waktu ubah). Daftar file di Drive tetap diambil segar setiap kali, jadi laporan yang baru disimpan atau ditimpa selalu ikut.
+- Pemanggilan pertama mengunduh semua (paralel hingga 8 file); berikutnya hanya file baru atau berubah. Status rekap menampilkan jumlah laporan dari cache dan yang baru diunduh.
+- Hasil hitungan tidak berubah (rekap Excel, diagram, tabel, performance mesin, aturan Shift 3, dan pemisahan Planned/Unplanned memakai logika yang sama).
+- **Pembaca data Drive bersama**: galat sementara dari Google (429 atau 5xx) tidak lagi disimpan sebagai "bukan laporan"; proses berhenti dan bisa diulang tanpa melewatkan laporan. Berlaku juga untuk indeks kode box Riwayat dan cache laporan Proses.
+- **Bersihkan cache** di Pengaturan ikut menghapus cache rekap, dan jumlah file tampil di info cache.
+- Teknis: namespace cache `rc` (localStorage `dj_rc`); fungsi `rcFetchRange`, `rcCompact`. Tanpa perubahan Java.
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
