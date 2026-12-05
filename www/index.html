@@ -3470,13 +3470,13 @@ async function djRead(files, ns, extract, o){
         const data = await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`)).json();
         st[f.id] = { mt: f.modifiedTime, v: extract(data, f) };
       }catch(err){
-        if(isNetErr(err)) throw err;
+        if(isNetErr(err) || (err && (err.status === 429 || err.status >= 500))) throw err;   // galat sementara: coba lagi nanti, jangan di-cache
         st[f.id] = { mt: f.modifiedTime, v: null };
       }
       done++; if(o.onProgress) o.onProgress(done, todo.length);
     }
   };
-  try{ await Promise.all(Array.from({ length: Math.min(DJ.conc, todo.length) }, worker)); }
+  try{ await Promise.all(Array.from({ length: Math.min(o.conc || DJ.conc, todo.length) }, worker)); }
   finally{ if(todo.length) djPersist(ns, o.max || 600); }
   const out = {};
   files.forEach(f => { const e = st[f.id]; if(e && e.mt === f.modifiedTime && e.v != null) out[f.id] = e.v; });
@@ -3978,42 +3978,41 @@ function getWeekRange(){
   return { monday, sunday };
 }
 
-// Ambil semua laporan (Senin-Minggu, Shift 1-3) dari Drive, kumpulkan & jumlahkan durasi problem per keterangan
-async function collectWeeklyProblems(){
+// ---- Cache rekap downtime: isi tiap laporan Drive dipadatkan (hanya field yang dipakai rekap) & disimpan per file ----
+// Diunduh ulang hanya bila file baru atau berubah (id + modifiedTime); daftar file Drive selalu diambil segar.
+const rcDateOf = name => { const m = /(\d{4}-\d{2}-\d{2})/.exec(String(name || '')); return m ? m[1] : ''; };
+let rcLastStat = { fresh: 0, total: 0 };
+function rcCompact(data){
+  if(!data || !data.meta || !Array.isArray(data.deEntries)) return null;
+  const m = data.meta;
+  return { m: { tanggal: m.tanggal || '', shift: m.shift || '', group: m.group || '' },
+    e: data.deEntries.map(d => ({
+      deNumber: d.deNumber, productType: d.productType || '', finishInfo: d.finishInfo || '', sheetIdle: !!d.sheetIdle, sheetIdleMin: d.sheetIdleMin,
+      problems: (d.problems || []).map(p => { const o = { start: p.start || '', end: p.end || '', duration: p.duration || '', kategori: p.kategori || '', desc: p.desc || '' }; if(p.src) o.src = p.src; return o; })
+    })) };
+}
+// laporan (.json) dengan tanggal di rentang fromStr..toStr -> [{ date, rec }] (urutan = terbaru diubah dulu)
+async function rcFetchRange(fromStr, toStr){
   await getAccessToken();
   const folderId = await ensureFolder();
-  await listAllFilesInFolder(folderId, true); // refresh cache sekali di awal biar datanya fresh
+  const all = await listAllFilesInFolder(folderId, true);
+  const files = all.filter(f => histIsJson(f)).map(f => Object.assign({}, f, { __d: rcDateOf(f.name) })).filter(f => f.__d && f.__d >= fromStr && f.__d <= toStr);
+  const fresh = files.filter(f => !djFresh('rc', f)).length;
+  const recs = await djRead(files, 'rc', rcCompact, { max: 200, conc: 8, onProgress: (d, t) => { if(t > 3) showStatus('Mengunduh laporan baru… ' + d + '/' + t, 'info'); } });
+  rcLastStat = { fresh, total: files.length };
+  const out = [];
+  files.forEach(f => { if(recs[f.id]) out.push({ date: f.__d, rec: recs[f.id] }); });
+  return out;
+}
+
+// Ambil semua laporan (Senin-Minggu, Shift 1-3) dari Drive, kumpulkan & jumlahkan durasi problem per keterangan
+async function collectWeeklyProblems(){
   const { monday, sunday } = getWeekRange();
-  const problemsMap = {};
-  const isNew = makeDtDeduper();
-  let filesFound = 0;
-
-  for(let i=0;i<7;i++){
-    const d = new Date(monday);
-    d.setDate(d.getDate() + i);
-    const dStr = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-    let files = [];
-    try{
-      files = await listFilesByNameContains(folderId, dStr);
-    }catch(e){
-      console.error('Gagal mengambil daftar laporan tanggal', dStr, e);
-      continue;
-    }
-    for(const f of files){
-      filesFound++;
-      try{
-        const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`);
-        const data = await res.json();
-        (data.deEntries || []).forEach(de => {
-          (de.problems || []).forEach(p => { if(isNew(dStr, (data.meta || {}).shift || '', de, p)) addRecapItem(problemsMap, p); });
-        });
-      }catch(e){ console.error('Gagal ambil', f.name, e); }
-    }
-  }
-
+  const recs = await rcFetchRange(ymdStr(monday), ymdStr(sunday));
+  const problemsMap = {}, isNew = makeDtDeduper();
+  recs.forEach(({ date, rec }) => (rec.e || []).forEach(de => (de.problems || []).forEach(p => { if(isNew(date, rec.m.shift || '', de, p)) addRecapItem(problemsMap, p); })));
   const list = Object.values(problemsMap).sort((a,b) => b.totalMinutes - a.totalMinutes);
-
-  return { monday, sunday, list, filesFound };
+  return { monday, sunday, list, filesFound: recs.length };
 }
 
 function buildProblemChartSvg(list, periodLabel, titleText){
@@ -4180,44 +4179,14 @@ async function generateAndUploadWeeklyRecap(){
   }
 }
 
-// Ambil semua laporan sepanjang bulan (semua tanggal, Shift 1-3) dari Drive, dijalankan paralel
+// Ambil semua laporan sepanjang bulan (semua tanggal, Shift 1-3) dari Drive (isi dibaca dari cache per file)
 async function collectMonthlyProblems(year, month){ // month: 1-12
-  await getAccessToken();
-  const folderId = await ensureFolder();
-  await listAllFilesInFolder(folderId, true); // refresh cache sekali di awal biar datanya fresh
-  const daysInMonth = new Date(year, month, 0).getDate();
-  const problemsMap = {};
-  const isNew = makeDtDeduper();
-
-  const tasks = [];
-  for(let day=1; day<=daysInMonth; day++){
-    const dStr = `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-    tasks.push((async () => {
-      const files = await listFilesByNameContains(folderId, dStr);
-      const results = [];
-      for(const f of files){
-        try{
-          const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`);
-          results.push(await res.json());
-        }catch(e){ console.error('Gagal ambil', f.name, e); }
-      }
-      return results;
-    })());
-  }
-
-  const perDayResults = await Promise.all(tasks);
-  let filesFound = 0;
-  perDayResults.flat().forEach(data => {
-    if(!data) return;
-    filesFound++;
-    (data.deEntries || []).forEach(de => {
-      (de.problems || []).forEach(p => { const m = data.meta || {}; if(isNew(m.tanggal || '', m.shift || '', de, p)) addRecapItem(problemsMap, p); });
-    });
-  });
-
+  const mm = String(month).padStart(2, '0'), last = new Date(year, month, 0).getDate();
+  const recs = await rcFetchRange(`${year}-${mm}-01`, `${year}-${mm}-${String(last).padStart(2, '0')}`);
+  const problemsMap = {}, isNew = makeDtDeduper();
+  recs.forEach(({ rec }) => (rec.e || []).forEach(de => (de.problems || []).forEach(p => { if(isNew(rec.m.tanggal || '', rec.m.shift || '', de, p)) addRecapItem(problemsMap, p); })));
   const list = Object.values(problemsMap).sort((a,b) => b.totalMinutes - a.totalMinutes);
-
-  return { list, filesFound };
+  return { list, filesFound: recs.length };
 }
 
 async function generateAndUploadMonthlyRecap(){
@@ -4294,9 +4263,6 @@ function timeToMin(t){
   return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null;
 }
 async function collectPeriodEvents(fromStr, toStr){
-  await getAccessToken();
-  const folderId = await ensureFolder();
-  await listAllFilesInFolder(folderId, true);
   const addDays = (ymd, n) => { const d = new Date(ymd + 'T00:00:00'); d.setDate(d.getDate() + n); return ymdStr(d); };
   // Pecah downtime menjadi bagian per tanggal. Downtime yang melewati tengah malam (mis. 23.00-01.00) dibagi 2:
   // bagian sebelum 00.00 di tanggal laporan, sisanya (mulai 00.00) di tanggal berikutnya. off = menit sejak awal downtime.
@@ -4317,15 +4283,11 @@ async function collectPeriodEvents(fromStr, toStr){
   const buckets = {};
   days.forEach(d => { buckets[d] = { date: d, files: 0, dups: 0, events: [], perf: {} }; });
 
-  const fetched = await Promise.all([addDays(fromStr, -1)].concat(days).map(async dStr => {
-    const datas = [];
-    const list = await listFilesByNameContains(folderId, dStr);
-    for(const f of list){
-      try{ datas.push(await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`)).json()); }
-      catch(e){ console.error('Gagal ambil', f.name, e); }
-    }
-    return { dStr, datas };
-  }));
+  const dayBefore = addDays(fromStr, -1);
+  const recs = await rcFetchRange(dayBefore, toStr);   // dari cache per file; hanya file baru/berubah yang diunduh
+  const byDay = {};
+  recs.forEach(r => (byDay[r.date] = byDay[r.date] || []).push({ meta: r.rec.m, deEntries: r.rec.e }));
+  const fetched = [dayBefore].concat(days).map(dStr => ({ dStr, datas: byDay[dStr] || [] }));
 
   const isNew = makeDtDeduper();
   const isNewP = makeDtDeduper();   // dedupe downtime khusus hitungan efisiensi per mesin
@@ -4748,7 +4710,7 @@ async function showPeriodRecap(){
     recapSel = new Set();
     renderPeriodRecap();
     document.getElementById('recapDayXlsxBtn').style.display = periodRecap.days.some(d => d.events.length) ? '' : 'none';
-    showStatus('✓ Rekap siap', 'success');
+    showStatus('✓ Rekap siap' + (rcLastStat.total ? ' · ' + (rcLastStat.total - rcLastStat.fresh) + ' laporan dari cache, ' + rcLastStat.fresh + ' baru diunduh' : ''), 'success');
   }catch(err){
     console.error(err);
     periodRecap = null;
@@ -10547,11 +10509,11 @@ async function openSettings(){
     q('#setDsp').value = ''; q('#setDsp').placeholder = 'tersimpan';
     showStatus('✓ Token skrip DSP disimpan di perangkat ini', 'success');
   };
-  const cacheInfo = () => { const n = ns => Object.values(djStore(ns)).filter(e => e.v != null).length; q('#setCacheInfo').textContent = 'Indeks kode box: ' + n('hist') + ' file · Laporan Proses (cache per week): ' + n('pm') + ' file'; };
+  const cacheInfo = () => { const n = ns => Object.values(djStore(ns)).filter(e => e.v != null).length; q('#setCacheInfo').textContent = 'Indeks kode box: ' + n('hist') + ' file · Laporan Proses (cache per week): ' + n('pm') + ' file · Rekap downtime: ' + n('rc') + ' file'; };
   cacheInfo();
   q('#setClr').onclick = () => {
     if(!confirm('Bersihkan cache data di HP ini? (indeks kode box, laporan Proses per week, planning). Draft laporan tidak terhapus.')) return;
-    ['dj_hist', 'dj_pm', 'pm_wc_v2', 'pm_dash_v1', 'planCache', 'utrack_dp_act', 'utrack_cmp', 'eff_cache_v1'].forEach(k => { try{ localStorage.removeItem(k); }catch(e){} });
+    ['dj_hist', 'dj_pm', 'dj_rc', 'pm_wc_v2', 'pm_dash_v1', 'planCache', 'utrack_dp_act', 'utrack_cmp', 'eff_cache_v1'].forEach(k => { try{ localStorage.removeItem(k); }catch(e){} });
     DP.act = {}; CMP.key = ''; CMP.prev = []; DJ.mem = {}; pmWC = { wk: 0, at: 0, files: {} }; PMDP = { y: 0, wk: 0, tab: '', rows: [], at: 0, ts: 0 }; pmWCD = { y: 0, wk: 0, at: 0, ts: 0, files: {} };
     cacheInfo(); showStatus('✓ Cache dibersihkan — dimuat ulang saat dibutuhkan', 'success');
   };
