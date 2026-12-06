@@ -377,6 +377,23 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - **Bersihkan cache** di Pengaturan ikut menghapus cache rekap, dan jumlah file tampil di info cache.
 - Teknis: namespace cache `rc` (localStorage `dj_rc`); fungsi `rcFetchRange`, `rcCompact`. Tanpa perubahan Java.
 
+## Perubahan 1.5.19
+
+**Kartu Material Akhir Shift di Laporan Filling-DE**
+- Kartu baru di Filling-DE → Laporan berisi stok material akhir shift per mesin (Straw atau Cap untuk DE 54/56/58, Karton, beserta lot) yang diambil dari isian Stok Material Akhir Shift di Entry, siap **Salin Semua**, **WhatsApp**, atau **Salin per mesin**.
+- Mengikuti pilihan line (Tetra Pak / Combibloc / Keduanya). Format **Rinci** (2 baris per mesin) atau **Ringkas** (1 baris per mesin), pilihan diingat.
+- Mesin yang stoknya belum diisi diberi peringatan; mesin yang diinput dua kali (ganti produk) digabung seperti di laporan dan memakai stok input terakhir.
+- Teknis: `renderMaterialAkhir`, `matText`, `matBlock`; localStorage `utrack_mat_fmt`. Tanpa perubahan Java.
+
+## Perubahan 1.5.20
+
+**Material Akhir Shift dikelompokkan per SKU**
+- Kartu Material Akhir Shift (Filling-DE → Laporan) kini dikelompokkan di tiap line per **SKU** (urut A–Z, lalu nomor DE) dan secara bawaan hanya menampilkan **DE yang jalan** (bukan idle, status bukan Belum jalan). Tombol **Semua mesin** menampilkan sisanya; jumlah mesin yang disembunyikan ditulis di bawah kartu.
+- Mesin yang ganti produk (A → B) dikelompokkan di produk terakhir, dan tetap menampilkan "(A → B)".
+- Daftar Salin per mesin mengikuti urutan yang sama; pilihan format dan cakupan mesin diingat.
+- Teknis: `matSetScope`, `matSkuOf`, `matRunning`; localStorage `utrack_mat_scope`. Tanpa perubahan Java.
+
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
