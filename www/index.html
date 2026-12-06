@@ -10949,7 +10949,8 @@ function cmpRender(){
       }).join('') + '</tr>').join('') + `</tbody></table></div></div>`;
   }
   // per mesin DE
-  const nos = [...new Set(cols.flatMap(c => c.st ? Object.keys(c.st.per) : []))].sort((a, b) => Number(a) - Number(b));
+  const dePos = n => { const i = DE_NUMBERS.indexOf(Number(n)); return i < 0 ? 1000 + Number(n) : i; };   // urutan kebiasaan: 52, 35, 39, 53, 45, ...
+  const nos = [...new Set(cols.flatMap(c => c.st ? Object.keys(c.st.per) : []))].sort((a, b) => dePos(a) - dePos(b));
   if(nos.length){
     const mono = "font-family:'IBM Plex Mono',monospace;font-size:10px;line-height:1.35;overflow-wrap:anywhere";
     const cell = (c, k, pc) => {
