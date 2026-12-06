@@ -393,6 +393,11 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Daftar Salin per mesin mengikuti urutan yang sama; pilihan format dan cakupan mesin diingat.
 - Teknis: `matSetScope`, `matSkuOf`, `matRunning`; localStorage `utrack_mat_scope`. Tanpa perubahan Java.
 
+## Perubahan 1.5.21
+
+**Urutan mesin di Perbandingan Shift**
+- Tabel **Per mesin DE** di Dashboard Filling-DE → Perbandingan Shift kini berurutan sesuai urutan kebiasaan (52, 35, 39, 53, 45, 38, 55, 11, 13, 15, 44, …, mengikuti daftar `DE_NUMBERS`), bukan urut angka. Nomor DE di luar daftar ditaruh di akhir.
+- Teknis: hanya perubahan urutan di `cmpRender`. Tanpa perubahan Java.
 
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
