@@ -755,6 +755,10 @@ html[data-theme="light"] .fx-chip{background:rgba(var(--acc-rgb),.10);color:var(
   <div class="sub" id="sub-laporan">
     <div class="de-card" style="border-left-color:var(--cyan)">
       <div class="card-h">📊 Generate Laporan</div>
+      <div class="line-pick" id="kindPick" style="padding:0 0 10px;border:0">
+        <button type="button" data-kind="de" class="active" onclick="setLaporanKind('de')">Laporan DE</button>
+        <button type="button" data-kind="fm" onclick="setLaporanKind('fm')">Laporan Filling (FM)</button>
+      </div>
       <div class="line-pick" id="linePick" style="padding:0 0 12px;border:0">
         <button type="button" data-line="utama" onclick="setLaporanLine('utama')">Tetra Pak</button>
         <button type="button" data-line="combibloc" onclick="setLaporanLine('combibloc')">Combibloc</button>
@@ -4939,10 +4943,11 @@ function imgBullets(de, grp){
     if(String(de.sheetIdleNote || '').trim()) b.push('IDM : ' + String(de.sheetIdleNote).trim().replace(/\s+/g, ' '));   // keterangan IDM (Planned DT)
     return b;
   }
+  const fmK = reportKind === 'fm';   // Laporan Filling: operator dikosongkan (isian operator di Entry adalah operator DE)
   if(hasDualOperators(de.deNumber)){
-    b.push(`Opr Box : ${de.operatorBox || de.operator || '-'}`);
-    b.push(`Opr Cap : ${de.operatorCap || '-'}`);
-  }else b.push(`Opr : ${de.operator || '-'}`);
+    b.push(fmK ? 'Opr Box :' : `Opr Box : ${de.operatorBox || de.operator || '-'}`);
+    b.push(fmK ? 'Opr Cap :' : `Opr Cap : ${de.operatorCap || '-'}`);
+  }else b.push(fmK ? 'Opr :' : `Opr : ${de.operator || '-'}`);
   (de.merged ? de.infoLines : [(de.finishInfo || '').trim()]).forEach(fi => {
     if(fi && !(grp === 'idle' && /^idle$/i.test(fi))) b.push(fi);
   });
@@ -5136,6 +5141,7 @@ function imgDrawPhoto(ctx, im, x, y, sz, border){
 // part: 'all' = laporan + lampiran dalam 1 gambar | 'report' = laporan saja | 'attach' = lampiran foto saja (null kalau tidak ada foto)
 async function buildReportImageBlob(part){
   part = part || 'all';
+  const WD = reportKind === 'fm' ? 'FM' : 'DE';
   const meta = collectData().meta;
   try{
     await Promise.all([['400','Nunito'],['600','Nunito'],['700','Nunito'],['800','Nunito'],['900','Nunito'],['700','Caveat']]
@@ -5274,7 +5280,7 @@ async function buildReportImageBlob(part){
   imgRRect(ctx, 178, 22, 672, 172, 86, '#D3E8FB');
   ctx.textAlign = 'center'; ctx.fillStyle = NAVY;
   let fs = 68; ctx.font = `900 ${fs}px ${IMG_FONT}`;
-  const deLbl = reportImageGroup === 'all' ? reportDeLabel(entries) : `DE ${reportImageGroup}`;
+  const deLbl = (reportImageGroup === 'all' ? reportDeLabel(entries) : `DE ${reportImageGroup}`).replace(/\bDE\b/g, WD);
   const titleText = part === 'attach' ? `LAMPIRAN FOTO ${deLbl}` : `REPORT PRODUKSI ${deLbl}`;
   while(ctx.measureText(titleText).width > 610 && fs > 30){ fs -= 2; ctx.font = `900 ${fs}px ${IMG_FONT}`; }
   ctx.fillText(titleText, 514, 88);
@@ -5335,7 +5341,7 @@ async function buildReportImageBlob(part){
         imgRRect(ctx, x, cy, r.cw, r.rowH, 14, '#FFFFFF', th.bd);
         ctx.save(); ctx.beginPath(); ctx.roundRect(x, cy, r.cw, r.TH, [14,14,0,0]); ctx.fillStyle = th.bg; ctx.fill(); ctx.restore();
         imgIcon(ctx, c.grp, x+32, cy+26, th.ic);
-        const t1 = `DE ${c.de.deNumber}`;
+        const t1 = `${WD} ${c.de.deNumber}`;
         ctx.fillStyle = NAVY; ctx.font = `800 28px ${IMG_FONT}`; ctx.fillText(t1, x+60, cy+27);
         const w1 = ctx.measureText(t1).width;
         ctx.font = `600 22px ${IMG_FONT}`; ctx.fillText(c.suffix, x+60+w1+9, cy+28, Math.max(60, r.cw - 60 - w1 - 9 - 12 - c.pw));
@@ -5406,7 +5412,7 @@ async function buildReportImageBlob(part){
         photoRegions.push({x: dx, y: dy, w: dw, h: dh, src: g.de.photo});
         const sku = g.de.merged ? g.de.skuList.join(' → ') : String(g.de.productType || '').trim();
         ctx.textAlign = 'left'; ctx.fillStyle = NAVY; ctx.font = `800 22px ${IMG_FONT}`;
-        ctx.fillText(`DE ${g.de.deNumber}${sku ? ' (' + sku + ')' : ''}`, x + 16, yy + 10 + ih + 24, gal.gcw - 32);
+        ctx.fillText(`${WD} ${g.de.deNumber}${sku ? ' (' + sku + ')' : ''}`, x + 16, yy + 10 + ih + 24, gal.gcw - 32);
       });
       yy += row.h + GAP;
     });
@@ -5635,7 +5641,7 @@ function downloadImage(key){
   const a = document.createElement('a');
   const meta = collectData().meta;
   a.href = url;
-  a.download = `${key === 'attach' ? 'Lampiran-DE' : 'Report-DE'}${reportImageLine === 'utama' ? '-Tetrapak' : reportImageLine === 'combibloc' ? '-Combibloc' : ''}${reportImageGroup !== 'all' ? '-DE' + reportImageGroup : ''}_${meta.tanggal || 'tanpa-tanggal'}_${(meta.shift || 'Shift').replace(/\s+/g,'-')}-${groupSuffix({meta})}.png`;
+  a.download = `${key === 'attach' ? 'Lampiran-' + rkW() : 'Report-' + rkW()}${reportImageLine === 'utama' ? '-Tetrapak' : reportImageLine === 'combibloc' ? '-Combibloc' : ''}${reportImageGroup !== 'all' ? '-' + rkW() + reportImageGroup : ''}_${meta.tanggal || 'tanpa-tanggal'}_${(meta.shift || 'Shift').replace(/\s+/g,'-')}-${groupSuffix({meta})}.png`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
@@ -5646,8 +5652,10 @@ function downloadBothImages(){
   if(reportParts.attach) setTimeout(() => downloadImage('attach'), 500);
 }
 
-function buildReportText(overrideMeta, overrideEntries, lineFilter, labelOverride){
+function buildReportText(overrideMeta, overrideEntries, lineFilter, labelOverride, kind){
   lineFilter = lineFilter || 'both'; // 'utama' | 'combibloc' | 'both'
+  kind = kind === 'fm' ? 'fm' : 'de';   // 'fm' = Laporan Filling: DE -> FM, operator kosong, tebal selain BM/RM/SM (Drive selalu 'de')
+  const WD = kind === 'fm' ? 'FM' : 'DE';
   const meta = overrideMeta || {
     tanggal: document.getElementById('meta-tanggal').value,
     shift: document.getElementById('meta-shift').value,
@@ -5665,11 +5673,11 @@ function buildReportText(overrideMeta, overrideEntries, lineFilter, labelOverrid
     tanggalStr = `${hari}, ${d.getDate()} ${['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'][d.getMonth()]} ${d.getFullYear()}`;
   }
   const shift = meta.shift;
-  const group = meta.group;
+  const group = kind === 'fm' ? String(meta.group || '').replace(/\bDE\b/g, WD) : meta.group;   // 'DE - Group B' -> 'FM - Group B'
   const pengawas = meta.pengawas;
   const infoKhusus = meta.info || '';
 
-  const deLabel = labelOverride || reportDeLabel(entries);
+  const deLabel = (labelOverride || reportDeLabel(entries)).replace(/\bDE\b/g, WD);
   let out = `📊 *REPORT PRODUKSI & DOWNTIME ${deLabel}*\n📅 ${tanggalStr}\n🔰 ${shift} · ${group}\n━━━━━━━━━━━━━━━━━━━━━━\n`;
   if(infoKhusus.trim()) out += `📢 ${infoKhusus.trim()}\n━━━━━━━━━━━━━━━━━━━━━━\n`;
   out += `\n▶ *${deLabel}*\n`;
@@ -5682,7 +5690,7 @@ function buildReportText(overrideMeta, overrideEntries, lineFilter, labelOverrid
     if(deIsIdle(de)){
       const idleNote = String(de.catatan || '').trim();
       const idmNote = String(de.sheetIdleNote || '').trim();   // keterangan IDM (Planned DT)
-      return `\n⚪ *DE ${fmt(de.deNumber,'-')}* · Idle${idleText ? ' — ' + idleText : ''}\n${idmNote ? `   • [IDM]— ${idmNote.replace(/\n+/g, ' | ')}\n` : ''}${idleNote ? `   📝 ${idleNote.replace(/\n+/g, ' | ')}\n` : ''}`;
+      return `\n⚪ *${WD} ${fmt(de.deNumber,'-')}* · Idle${idleText ? ' — ' + idleText : ''}\n${idmNote ? `   • [IDM]— ${idmNote.replace(/\n+/g, ' | ')}\n` : ''}${idleNote ? `   📝 ${idleNote.replace(/\n+/g, ' | ')}\n` : ''}`;
     }
     const operatorText = hasDualOperators(de.deNumber)
       ? `Box ${fmt(de.operatorBox || de.operator,'-')} / Cap ${fmt(de.operatorCap,'-')}`
@@ -5691,7 +5699,8 @@ function buildReportText(overrideMeta, overrideEntries, lineFilter, labelOverrid
     const segs = de.merged ? de.segs : [de];
     const runOf = sg => sg.runType === 'baru' ? 'Baru' : 'Lanjut';
     const st = dtStats(de.problems);
-    let s = `\n🔵 *DE ${fmt(de.deNumber,'-')}* · ${[fmt(de.machineType,''), 'Opr ' + operatorText, statusText].filter(Boolean).join(' · ')}\n`;
+    const oprPart = kind === 'fm' ? (hasDualOperators(de.deNumber) ? 'Opr Box : / Cap :' : 'Opr :') : 'Opr ' + operatorText;   // FM: operator dikosongkan
+    let s = `\n🔵 *${WD} ${fmt(de.deNumber,'-')}* · ${[fmt(de.machineType,''), oprPart, statusText].filter(Boolean).join(' · ')}\n`;
     s += `   🧃 *${de.merged ? de.skuList.join(' → ') : fmt(de.productType,'-')}* — ${segs.map(runOf).join(' → ')}\n`;
     s += `   🏷 Kode Box: *(${segs.map(sg => reportBoxCode(fmt(sg.boxCode,'-'))).join(') → (')})*\n`;
     const box2 = segs.map(sg => reportBoxCode(String(sg.boxCode2 || '').trim())).filter(Boolean);
@@ -5706,7 +5715,7 @@ function buildReportText(overrideMeta, overrideEntries, lineFilter, labelOverrid
       const dur = fmt(p.duration, '') || computeDuration(p.start, p.end) || "0'";
       const tag = `[${c.code}]`, txt = c.text;
       const line = `${fmt(p.start,'')}–${fmt(p.end,'')} (${dur.replace(/^(\d+)$/, "$1'")})  `;
-      s += c.bold ? `   • ${line}*${tag}*— *${txt}*\n` : `   • ${line}${tag}— ${txt}\n`;
+      s += (kind === 'fm' ? !FM_NOBOLD_CODES.includes(String(c.code).toUpperCase()) : c.bold) ? `   • ${line}*${tag}*— *${txt}*\n` : `   • ${line}${tag}— ${txt}\n`;
     });
     const strawCapLabel = ['54','56','58'].includes(String(de.deNumber)) ? 'Cap' : 'Straw';
     const hasStokStraw = de.stokStraw !== undefined && String(de.stokStraw).trim() !== '';
@@ -5833,6 +5842,25 @@ function dtStats(problems){
 }
 
 let reportLineFilter = 'both';
+// ---- Jenis laporan: 'de' (bawaan) atau 'fm' (Laporan Filling: kata DE -> FM, operator dikosongkan, tebal selain BM/RM/SM) ----
+let reportKind = 'de';
+const FM_NOBOLD_CODES = ['BM', 'RM', 'SM'];   // di Laporan Filling, kategori downtime selain ini dicetak tebal
+const rkW = () => reportKind === 'fm' ? 'FM' : 'DE';
+function rkUi(){
+  const W = rkW();
+  document.querySelectorAll('#kindPick button').forEach(b => b.classList.toggle('active', b.dataset.kind === reportKind));
+  document.querySelectorAll('#rgBtns button, #rgImgBtns button').forEach(b => { const n = b.childNodes[0]; if(n && n.nodeType === 3) n.textContent = n.textContent.replace(/\b(DE|FM)\b/, W); });
+  document.querySelectorAll('#imgGroupOpts b').forEach(b => { b.textContent = b.textContent.replace(/^(DE|FM)\b/, W); });
+  document.querySelectorAll('#imgGroupOpts small').forEach(b => { b.textContent = b.textContent.replace(/\b(DE|FM)\b/g, W); });
+  document.querySelectorAll('#sub-laporan div').forEach(el => { if(!el.children.length && /KELOMPOK (DE|FM)$/.test(el.textContent.trim())) el.textContent = el.textContent.replace(/(DE|FM)$/, W); });
+}
+function setLaporanKind(k){
+  reportKind = k === 'fm' ? 'fm' : 'de';
+  rkUi();
+  renderReportText();
+  if(deEntries.some(d => d.deNumber)) generateDeImage();
+  showStatus(reportKind === 'fm' ? '✓ Laporan Filling (FM): kata DE jadi FM, operator dikosongkan' : '✓ Laporan DE', 'info');
+}
 
 // ===================== MATERIAL AKHIR SHIFT (Laporan): stok Straw/Cap + Karton per mesin, dikelompokkan per SKU, siap salin =====================
 const MAT = { fmt: 'rinci', scope: 'jalan', list: [], secs: [] };
@@ -5875,13 +5903,13 @@ function matParts(d){
 function matBlock(d, mode, grouped){
   const p = matParts(d);
   const sk = grouped ? ((d.skuList && d.skuList.length > 1) ? ` (${p.sku})` : '') : (p.sku ? ` (${p.sku})` : '');
-  return mode === 'ringkas' ? `*DE ${d.deNumber}*${sk} — ${p.s} · ${p.k}` : `*DE ${d.deNumber}*${sk}\n   • ${p.s}\n   • ${p.k}`;
+  return mode === 'ringkas' ? `*${rkW()} ${d.deNumber}*${sk} — ${p.s} · ${p.k}` : `*${rkW()} ${d.deNumber}*${sk}\n   • ${p.s}\n   • ${p.k}`;
 }
 function matText(secs){
   const meta = collectData().meta;
   let tgl = meta.tanggal || '';
   if(tgl){ const d = new Date(tgl + 'T00:00:00'); tgl = `${['Minggu','Senin','Selasa','Rabu','Kamis',"Jum'at",'Sabtu'][d.getDay()]}, ${d.getDate()} ${BULAN_ID[d.getMonth()]} ${d.getFullYear()}`; }
-  let out = `📦 *STOK MATERIAL AKHIR SHIFT*\n📅 ${tgl}\n🔰 ${meta.shift} · ${meta.group}\n━━━━━━━━━━━━━━━━━━━━━━\n`;
+  let out = `📦 *STOK MATERIAL AKHIR SHIFT*\n📅 ${tgl}\n🔰 ${meta.shift} · ${String(meta.group || '').replace(/\bDE\b/g, rkW())}\n━━━━━━━━━━━━━━━━━━━━━━\n`;
   secs.forEach(sec => {
     out += `\n *${sec.title}*\n──────────────────\n`
       + sec.groups.map(g => `▸ *${g.sku || 'Tanpa SKU'}*\n` + g.items.map(d => matBlock(d, MAT.fmt, true)).join('\n')).join('\n\n') + '\n';
@@ -5899,7 +5927,7 @@ async function matCopyOne(i, btn){
   const d = MAT.list[i]; if(!d) return;
   const ok = await copyPlainText(matBlock(d, MAT.fmt, false));
   matFlash(btn, ok ? '✓' : '✕');
-  showStatus(ok ? `✓ DE ${d.deNumber} tersalin` : '✕ Browser tidak mengizinkan salin teks', ok ? 'success' : 'error');
+  showStatus(ok ? `✓ ${rkW()} ${d.deNumber} tersalin` : '✕ Browser tidak mengizinkan salin teks', ok ? 'success' : 'error');
 }
 function matShareWA(){
   if(!MAT.list.length){ showStatus('ℹ Belum ada stok material akhir shift yang diisi', 'info'); return; }
@@ -5922,7 +5950,7 @@ function renderMaterialAkhir(){
   const chips = `<div class="pl-chips" style="margin-bottom:6px">${chip('matSetScope', 'jalan', MAT.scope, 'Hanya DE yang jalan')}${chip('matSetScope', 'semua', MAT.scope, 'Semua mesin')}</div>`
     + `<div class="pl-chips" style="margin-bottom:8px">${chip('matSetFmt', 'rinci', MAT.fmt, 'Rinci (2 baris per mesin)')}${chip('matSetFmt', 'ringkas', MAT.fmt, 'Ringkas (1 baris per mesin)')}</div>`;
   const notes = (hidden ? `<div style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5">${hidden} mesin berstok tidak ditampilkan karena idle / belum jalan. Pilih "Semua mesin" untuk menampilkannya.</div>` : '')
-    + (empty.length ? `<div style="font-size:12px;color:var(--amber);margin-top:8px;line-height:1.5">⚠ Stok belum diisi: ${empty.map(d => 'DE ' + escapeXml(String(d.deNumber))).join(', ')}</div>` : '');
+    + (empty.length ? `<div style="font-size:12px;color:var(--amber);margin-top:8px;line-height:1.5">⚠ Stok belum diisi: ${empty.map(d => rkW() + ' ' + escapeXml(String(d.deNumber))).join(', ')}</div>` : '');
   if(!list.length){
     host.innerHTML = chips + '<div class="hist-empty">Belum ada stok material akhir shift yang diisi' + (MAT.scope === 'jalan' ? ' untuk DE yang jalan' : '') + '. Isi di Entry, bagian "Stok Material Akhir Shift" tiap mesin.</div>' + notes;
     return;
@@ -5933,7 +5961,7 @@ function renderMaterialAkhir(){
     + sec.groups.map(g => `<div style="margin-top:6px;font:700 12.5px 'IBM Plex Sans',sans-serif">▸ ${escapeXml(g.sku || 'Tanpa SKU')}</div>`
       + g.items.map(d => {
         const p = matParts(d), idx = i++;
-        return `<div style="display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line)"><div style="flex:1;min-width:0;font-size:12.5px;line-height:1.55"><b>DE ${escapeXml(String(d.deNumber))}</b>${d.skuList && d.skuList.length > 1 ? ` <span style="color:var(--muted)">${escapeXml(p.sku)}</span>` : ''}<br>${escapeXml(p.s)}<br>${escapeXml(p.k)}</div><button type="button" class="btn-secondary" style="padding:6px 10px;border-radius:8px;font-size:12px;cursor:pointer;flex:none" onclick="matCopyOne(${idx},this)">📋 Salin</button></div>`;
+        return `<div style="display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line)"><div style="flex:1;min-width:0;font-size:12.5px;line-height:1.55"><b>${rkW()} ${escapeXml(String(d.deNumber))}</b>${d.skuList && d.skuList.length > 1 ? ` <span style="color:var(--muted)">${escapeXml(p.sku)}</span>` : ''}<br>${escapeXml(p.s)}<br>${escapeXml(p.k)}</div><button type="button" class="btn-secondary" style="padding:6px 10px;border-radius:8px;font-size:12px;cursor:pointer;flex:none" onclick="matCopyOne(${idx},this)">📋 Salin</button></div>`;
       }).join('')).join('')).join('');
   host.innerHTML = `<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px">Dari isian "Stok Material Akhir Shift" di Entry, mengikuti pilihan line di atas. ${list.length} mesin · ${nSku} SKU, diurutkan per SKU lalu nomor DE.</div>`
     + chips
@@ -5943,7 +5971,7 @@ function renderMaterialAkhir(){
 }
 
 function renderReportText(){
-  document.getElementById('outputText').textContent = buildReportText(undefined, undefined, reportLineFilter);
+  document.getElementById('outputText').textContent = buildReportText(undefined, undefined, reportLineFilter, undefined, reportKind);
   document.querySelectorAll('#linePick button').forEach(b => b.classList.toggle('active', b.dataset.line === reportLineFilter));
   updateReportGroupCounts();
   try{ renderMaterialAkhir(); }catch(e){ console.error('materialAkhir', e); }
@@ -5980,7 +6008,7 @@ async function copyPlainText(text){
 async function copyReportGroup(n, btn){
   const list = reportGroupEntries(n);
   if(!list.length){ showStatus(`Belum ada DE ${n} di daftar entry (sesuai pilihan line)`, 'error'); return; }
-  const ok = await copyPlainText(buildReportText(undefined, list, reportLineFilter, `DE ${n}`));
+  const ok = await copyPlainText(buildReportText(undefined, list, reportLineFilter, `${rkW()} ${n}`, reportKind));
   if(ok){
     showStatus(`✓ Laporan DE ${n} tersalin`, 'success');
     if(btn){ const old = btn.innerHTML; btn.textContent = `✓ DE ${n} tersalin`; setTimeout(() => btn.innerHTML = old, 1600); }
@@ -6003,7 +6031,7 @@ function downloadTxt(){
   const a = document.createElement('a');
   a.href = url;
   const sfx = reportLineFilter === 'utama' ? '-tetrapak' : reportLineFilter === 'combibloc' ? '-combibloc' : '';
-  a.download = `laporan-produksi-de${sfx}.txt`;
+  a.download = `laporan-produksi-${rkW().toLowerCase()}${sfx}.txt`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -10816,8 +10844,8 @@ function shareImageWA(){
   const k = reportParts[activeReportPart] ? activeReportPart : 'report';
   const part = reportParts[k];
   if(!part || !part.blob){ showStatus('⚠ Gambar belum siap', 'error'); return; }
-  const tag = (reportImageLine === 'utama' ? '-Tetrapak' : reportImageLine === 'combibloc' ? '-Combibloc' : '') + (reportImageGroup !== 'all' ? '-DE' + reportImageGroup : '');
-  const name = (k === 'attach' ? 'Lampiran-DE' : 'Report-DE') + tag + '_' + (meta.tanggal || 'tanpa-tanggal') + '_' + (meta.shift || 'Shift').replace(/\s+/g, '-') + '.png';
+  const tag = (reportImageLine === 'utama' ? '-Tetrapak' : reportImageLine === 'combibloc' ? '-Combibloc' : '') + (reportImageGroup !== 'all' ? '-' + rkW() + reportImageGroup : '');
+  const name = (k === 'attach' ? 'Lampiran-' + rkW() : 'Report-' + rkW()) + tag + '_' + (meta.tanggal || 'tanpa-tanggal') + '_' + (meta.shift || 'Shift').replace(/\s+/g, '-') + '.png';
   shareWA('', [{ blob: part.blob, name }]);
 }
 function effShareWA(){
@@ -11513,7 +11541,7 @@ Object.assign(window, {
   setReportLine, copyReport, copyReportGroup, copyImageGroup, setImageGroup, downloadTxt, saveJSON, loadJSON, generateDeImage, copyImage, downloadImage,
   uploadToDrive, fabSaveDrive, histFilterChanged, histBuildIndexUI, histMarkResults, histResetFilter, openHistory, openHistoryGuarded, closeHistory, loadFromDrive, deleteHistoryFile, deleteAllHistory, deleteSelectedHistory, shareSelectedHistory, importHistoryFiles,
   generateAndUploadWeeklyRecap, generateAndUploadMonthlyRecap, closeRecap, setRecapMode, showPeriodRecap, downloadPeriodRecapXlsx, toggleRecapMachine, clearRecapMachines, setRecapSort,
-  toggleSheetSync, sheetSyncOnce, showPage, showSub, doLogin, doGoogleLogin, pickCamera, bioLogin, shareTextWA, shareImageWA, effShareWA, installApp, generateLaporan, setLaporanLine, loadDash, resetAllData, doLogout,
+  toggleSheetSync, sheetSyncOnce, showPage, showSub, doLogin, doGoogleLogin, pickCamera, bioLogin, shareTextWA, shareImageWA, effShareWA, installApp, generateLaporan, setLaporanLine, setLaporanKind, loadDash, resetAllData, doLogout,
   effToggleResult, dspFind, dspCreateYear, dspCreateMonth, dspSave, dspClear, dspGrpChange, dspShiftChange, dspDateChange,
   effLoad, effGrant, effPickMonth, effAuto, effSetRange, effPickShift, effSetSort, effQuick, effToggle, effGenImage, effDownloadImage, effCopyImage, openWaImport, closeWaImport, waReadPaste, waRunParse, waApply, openPbImport, closePbImport, runPbOcr, pbRowSet, pbRowSku, importPbRows,
   checkPalletHold, updateRework, updateReworkDe, removeRework, addReworkManual, saveReworkToDrive, loadReworkFromDrive,
