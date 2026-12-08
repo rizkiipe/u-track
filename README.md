@@ -399,6 +399,14 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Tabel **Per mesin DE** di Dashboard Filling-DE → Perbandingan Shift kini berurutan sesuai urutan kebiasaan (52, 35, 39, 53, 45, 38, 55, 11, 13, 15, 44, …, mengikuti daftar `DE_NUMBERS`), bukan urut angka. Nomor DE di luar daftar ditaruh di akhir.
 - Teknis: hanya perubahan urutan di `cmpRender`. Tanpa perubahan Java.
 
+## Perubahan 1.5.22
+
+**Laporan Filling (FM)**
+- Filling-DE → Laporan punya pilihan jenis laporan: **Laporan DE** (bawaan) dan **Laporan Filling (FM)**. Mode FM berlaku untuk teks, gambar, tombol salin per kelompok, nama file unduhan, dan kartu Material Akhir Shift.
+- Di mode FM kata **DE diganti FM** (judul, label mesin, nama grup, "FM 1 & FM 2"), kolom **operator dikosongkan** (`Opr :`; mesin 54/56/58 `Opr Box : / Cap :`) karena operator yang diinput di Entry adalah operator DE, dan **huruf tebal di baris downtime** berlaku untuk semua kategori **kecuali BM, RM, SM** (di mode DE tetap AM, BM, SM, CP).
+- Isian bebas (Info Khusus, Catatan, Info Start/Finish) tidak diubah. Pilihan jenis laporan tidak disimpan (kembali ke Laporan DE saat app dibuka), dan file .txt/.json yang disimpan ke Drive selalu berformat DE.
+- Teknis: `reportKind`, `setLaporanKind`, `FM_NOBOLD_CODES`; parameter baru `kind` di `buildReportText`. Tanpa perubahan Java.
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
