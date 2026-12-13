@@ -54,7 +54,7 @@ jobs:
       - name: Cek kode (sintaks, handler tombol, tes logika)
         run: |
           node scripts/check-handlers.mjs www/index.html
-          node --test tests/logic.test.mjs
+          node --test tests/rules.test.mjs
           
       - name: Tentukan versi
         env:
