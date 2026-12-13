@@ -11440,7 +11440,7 @@ function dpParse(wb, fileName){
     const id = String(dpVal(row.getCell(2))).trim(), vol = dpNum(dpVal(row.getCell(5)));
     if(!id || !(vol > 0) || !c3) continue;
     const fms = [];
-    for(let i = 0; i < 4; i++){ const no = dpNum(dpVal(row.getCell(15 + i))); if(no > 0) fms.push({ no: Math.round(no), cap: dpNum(dpVal(row.getCell(20 + i))) }); }
+    for(let i = 0; i < 5; i++){ const no = dpNum(dpVal(row.getCell(15 + i))); if(no > 0) fms.push({ no: Math.round(no), cap: dpNum(dpVal(row.getCell(20 + i))) }); }
     const sh = String(dpVal(row.getCell(33))).trim().toUpperCase();
     cur.rows.push({ r, id, sku: c3, ml: dpNum(dpVal(row.getCell(4))), vol, ster: String(dpVal(row.getCell(12))).trim().toUpperCase(), at: dpNum(dpVal(row.getCell(14))) || 0, fms, shift: /^S[123]$/.test(sh) ? sh : '' });
   }
