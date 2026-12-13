@@ -407,6 +407,24 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Isian bebas (Info Khusus, Catatan, Info Start/Finish) tidak diubah. Pilihan jenis laporan tidak disimpan (kembali ke Laporan DE saat app dibuka), dan file .txt/.json yang disimpan ke Drive selalu berformat DE.
 - Teknis: `reportKind`, `setLaporanKind`, `FM_NOBOLD_CODES`; parameter baru `kind` di `buildReportText`. Tanpa perubahan Java.
 
+## Perubahan 1.5.24
+
+**Cek sebelum simpan (Filling-DE)**
+- Sebelum diunggah ke Drive, isian diperiksa otomatis: downtime tumpang tindih, di luar jam shift, total melebihi 480 menit, durasi tidak cocok dengan jam, baris tanpa keterangan atau jam; SKU, Kode Box, operator, stok material akhir shift, dan pengawas yang kosong; serta catatan bila CIP melewati jatah 300 menit.
+- Berupa peringatan (tidak memblokir) dengan pilihan **Perbaiki dulu** atau **Tetap simpan** dan tombol **Ke DE xx**. Temuan yang sudah diterima tidak ditanyakan lagi di sesi yang sama. Pengiriman otomatis dari antrean offline tidak memunculkan dialog.
+- Tombol **✔ Cek laporan sebelum simpan** di Entry memeriksa kapan saja tanpa menyimpan.
+- Teknis: `preSaveIssues`, `confirmPreSave`, `runPreSaveCheck`. Tanpa perubahan Java.
+
+## Perubahan 1.5.25
+
+**Roster operator dari Google Sheet**
+- Operator tiap mesin kini bisa dibaca dari satu Google Sheet (tab **A**, **B**, **C**; kolom Mulai, Sampai, No. DE, Operator 1 (Box), Operator 2 (Cap)), sehingga roster tidak perlu lagi diubah di kode tiap sekitar 8 minggu. Pengaturan → Database → **Roster operator** punya tombol **Buat sheet dari data bawaan**, **Muat roster**, dan **Pakai roster bawaan**.
+- Group yang ada di sheet memakai sheet; group lain tetap memakai roster bawaan. Roster dimuat ulang otomatis bila lebih dari 6 jam. Muncul peringatan bila tanggal laporan di luar semua periode roster.
+- Teknis: `rosterLoad`, `rosterParseRows`, `rosterLive`, `rosterCreateSheet`; localStorage `utrack_roster_v1`, `utrack_roster_sheet`; konstanta `ROSTER_SHEET_BUILTIN` untuk menanam ID sheet. Tanpa perubahan Java.
+
+**Tes otomatis aturan bisnis**
+- File baru `tests/rules.test.mjs` (18 tes) menjalankan fungsi langsung dari `index.html`: aturan CIP 300 menit, efisiensi, idle, laporan DE/FM, Cek sebelum simpan, dan roster. Bagian yang belum ada otomatis dilewati. Dijalankan dengan `node --test tests/*.test.mjs`.
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
