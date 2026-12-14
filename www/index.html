@@ -3119,6 +3119,10 @@ function computeDuration(start, end){
 }
 
 function updateProblem(localId, idx, field, value){
+  updateProblemBase(localId, idx, field, value);
+  ssdSyncProblem(localId, idx);
+}
+function updateProblemBase(localId, idx, field, value){
   const de = deEntries.find(d => d.localId === localId);
   const p = de.problems[idx];
   p[field] = value;
@@ -3670,6 +3674,7 @@ async function uploadToDrive(){
     }
 
     mergedEntries = groupEntriesByDeNumber(mergedEntries);
+    if(!ssdConfirm(data)){ showStatus('Upload dibatalkan — periksa downtime SSD dulu.', 'info'); return; }
     if(!(await confirmBoxConflicts(data, jsonName, folderId))){
       showStatus('Upload dibatalkan — periksa kode box dulu.', 'info');
       return;
@@ -4215,7 +4220,7 @@ function makeDtDeduper(){
 
 function addRecapItem(map, p){
   if(!String(p.desc || '').trim()) return;
-  const c = dtParse(p), mn = parseDurationMinutes(p.duration), sp = dtSplitMin(p, mn);
+  const c = dtParse(p), mn = dtMinR(p), sp = dtSplitMin(p, mn);
   if(c.planned && !sp.over) return;   // planned DT tidak masuk rekap (rekap = performance mesin)
   const text = sp.over ? c.text + ` (kelebihan CIP >${CIP_PLANNED_MAX_MIN} mnt)` : c.text;   // CIP idle >300 mnt: hanya kelebihannya yang masuk
   const key = c.code + '|' + text;
@@ -4574,13 +4579,13 @@ async function collectPeriodEvents(fromStr, toStr){
       (data.deEntries || []).forEach(de => dtExpandProblems(de.problems, de.cipCarry).forEach(p => {
         if(!String(p.desc || '').trim()) return;
         if(!isNew(dStr, shift, de, p)){ if(buckets[dStr]) buckets[dStr].dups++; return; }
-        const c = dtParse(p), mn = parseDurationMinutes(p.duration), sp = dtSplitMin(p, mn);
-        dtSegments(shift, dStr, p, mn).forEach(sg => {
+        const c = dtParse(p), mn = dtMinR(p), sp = dtSplitMin(p, mn);
+        dtSegments(shift, dStr, ssdClock(p), mn).forEach(sg => {
           const b = buckets[sg.date];
           if(!b) return;   // di luar rentang yang dipilih
           const ev = { date: sg.date, rdate: dStr, moved: sg.date !== dStr, shift: shift || '-', group: meta.group || '',
             de: String(de.deNumber || '').trim() || '-',
-            kat: c.code, desc: c.text, start: sg.start, end: sg.end, planned: !!c.planned, min: sg.min };
+            kat: c.code, desc: c.text, start: sg.start, end: sg.end, planned: !!c.planned, min: sg.min, ssd: ssdIs(p) ? ssdShort(p) : '' };
           if(sp.over){   // CIP idle > 300 mnt: 300 mnt pertama Planned + kelebihannya Unplanned (urut waktu, ikut terbagi per tanggal)
             const pl = Math.max(0, Math.min(sg.min, sp.planned - sg.off)), un = sg.min - pl;
             if(pl) b.events.push({ ...ev, planned: true, min: pl });
@@ -4615,7 +4620,7 @@ async function collectPeriodEvents(fromStr, toStr){
     r.problems.forEach((p, pi) => {
       if(!(String(p.desc || '').trim() || String(p.kategori || '').trim() || String(p.start || '').trim())) return;
       const mnP = dtMinutes(p), sp = dtSplitMin(p, mnP);
-      dtSegments(r.shift, r.dStr, p, mnP).forEach(sg => {   // downtime lewat tengah malam dibagi 2 tanggal
+      dtSegments(r.shift, r.dStr, ssdClock(p), mnP).forEach(sg => {   // downtime lewat tengah malam dibagi 2 tanggal
         const pl = Math.max(0, Math.min(sg.min, sp.planned - sg.off)), un = sg.min - pl;
         add(sg.date, 'planned', pl); add(sg.date, 'unplanned', un);
         const slot = skuSlot(sg.date, r.psku[pi] || ''); slot.planned += pl; slot.unplanned += un;
@@ -4812,7 +4817,7 @@ function recapSection(days){
         dc.map(c => [rcKat(c.key), c.count + 'x', rcMin(c.minutes)]).concat([[`<b>Total</b>`, `<b>${d.events.length}x</b>`, `<b>${m}'</b>`]]), 280)
         + `<div style="margin-top:10px;"></div>`
         + rcTable([['Shift'], ['Mesin'], ['Jam'], ['Kat.'], ['Keterangan'], ['Menit', 'right']],
-          d.events.map(e => [escapeXml(e.shift + (e.group ? ' \u00b7 ' + e.group : '')) + (e.moved ? `<div style="font-size:10.5px;color:var(--amber);white-space:nowrap;">\u21aa lap. ${e.rdate.slice(8)}/${e.rdate.slice(5,7)}</div>` : ''), 'DE ' + escapeXml(e.de), escapeXml(e.start && e.end ? e.start + '\u2013' + e.end : (e.start || '-')), rcKat(e.kat), escapeXml(e.desc), rcMin(e.min)]), 520);
+          d.events.map(e => [escapeXml(e.shift + (e.group ? ' \u00b7 ' + e.group : '')) + (e.moved ? `<div style="font-size:10.5px;color:var(--amber);white-space:nowrap;">\u21aa lap. ${e.rdate.slice(8)}/${e.rdate.slice(5,7)}</div>` : ''), 'DE ' + escapeXml(e.de), e.ssd ? escapeXml(e.ssd) : escapeXml(e.start && e.end ? e.start + '\u2013' + e.end : (e.start || '-')), rcKat(e.kat), escapeXml(e.desc), rcMin(e.min)]), 520);
     }
     h += `<details${open} style="margin-bottom:8px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;"><summary style="cursor:pointer;font-weight:600;font-size:13px;">${escapeXml(dt)} <span style="font-weight:400;color:var(--muted);">— ${d.events.length} kejadian · ${m}'</span></summary><div style="margin-top:8px;">${body}</div></details>`;
   });
@@ -5030,7 +5035,7 @@ async function downloadPeriodRecapXlsx(){
   // 4. Detail kejadian (unplanned)
   const heads = ['Tanggal', 'Shift', 'Group', 'Mesin', 'Mulai', 'Selesai', 'Kategori', 'Keterangan', 'Menit', 'Tgl Laporan'];
   const widths = [13, 10, 8, 10, 9, 9, 11, 50, 9, 13];
-  const detailRow = e => [e.date, e.shift, e.group, 'DE ' + e.de, e.start, e.end, e.kat, e.desc, e.min, e.rdate];
+  const detailRow = e => [e.date, e.shift, e.group, 'DE ' + e.de, e.start, e.end, e.kat, e.ssd ? e.desc + ' [' + e.ssd + ']' : e.desc, e.min, e.rdate];
   ws = wb.addWorksheet('Detail Kejadian');
   head(ws, heads, widths);
   all.forEach(e => ws.addRow(detailRow(e)));
@@ -5232,7 +5237,7 @@ function imgBullets(de, grp){
     if(!kat && !desc && !p.start) return;
     const key = kat + '|' + desc;
     if(!groups.has(key)) groups.set(key, {kat, desc, times: []});
-    if(p.start || p.end) groups.get(key).times.push(`${imgTime(p.start)}-${imgTime(p.end)}`);
+    if(ssdIs(p)) groups.get(key).times.push(ssdShort(p)); else if(p.start || p.end) groups.get(key).times.push(`${imgTime(p.start)}-${imgTime(p.end)}`);
   });
   groups.forEach(g => {
     const rest = [g.desc, g.times.join(', ')].filter(Boolean).join(' ');
@@ -5974,7 +5979,7 @@ function buildReportText(overrideMeta, overrideEntries, lineFilter, labelOverrid
       const c = dtParse(p);
       const dur = fmt(p.duration, '') || computeDuration(p.start, p.end) || "0'";
       const tag = `[${c.code}]`, txt = c.text;
-      const line = `${fmt(p.start,'')}–${fmt(p.end,'')} (${dur.replace(/^(\d+)$/, "$1'")})  `;
+      const line = ssdIs(p) ? ssdLine(p) : `${fmt(p.start,'')}–${fmt(p.end,'')} (${dur.replace(/^(\d+)$/, "$1'")})  `;
       s += (kind === 'fm' ? !FM_NOBOLD_CODES.includes(String(c.code).toUpperCase()) : c.bold) ? `   • ${line}*${tag}*— *${txt}*\n` : `   • ${line}${tag}— ${txt}\n`;
     });
     const strawCapLabel = ['54','56','58'].includes(String(de.deNumber)) ? 'Cap' : 'Straw';
@@ -6076,7 +6081,60 @@ function dtParse(p){
   const reSteril = code.toUpperCase() === 'FM' && /(re-?\s?steril\w*|steril\w*\s+ulang)/i.test(desc);
   return { code, text: text || '-', planned: PLANNED_DT_CODES.includes(code.toUpperCase()) || reSteril, bold: BOLD_DT_CODES.includes(code.toUpperCase()) };
 }
+// ---- SSD (Short Stop Downtime): kolom jam bukan jam sebenarnya, hanya durasi. 1x kejadian = 3 menit ----
+function ssdPer(){ return 3; }   // menit per 1x kejadian SSD
+function ssdIs(p){ return !!p && dtParse(p).code.toUpperCase() === 'SSD'; }
+// jumlah kejadian dari keterangan: "5x", "5 x", "5 kali", "x5" (beberapa angka dijumlah, mis. "3x labeling, 2x sensor")
+function ssdCount(p){
+  const d = String(p.desc || ''); let n = 0, m, any = false;
+  const re = /(?:^|[^\d.:])(\d{1,3})\s*(?:x|kali|kl)\b/gi;
+  while((m = re.exec(d))){ n += parseInt(m[1], 10); any = true; }
+  if(!any){ m = /\bx\s*(\d{1,3})\b/i.exec(d); if(m){ n = parseInt(m[1], 10); any = true; } }
+  return any ? n : 0;
+}
+// menit SSD: jumlah kejadian x 3; bila tidak ada jumlah, pakai durasi yang tertulis
+function ssdMin(p){
+  const n = ssdCount(p);
+  if(n) return n * ssdPer();
+  const m = /(\d+)/.exec(String(p.duration || '')) || /(\d+)/.exec(computeDuration(p.start, p.end) || '');
+  return m ? parseInt(m[1], 10) : 0;
+}
+function ssdN(p){ const n = ssdCount(p); if(n) return n; const m = ssdMin(p); return m && m % ssdPer() === 0 ? m / ssdPer() : 0; }
+function ssdShort(p){ const n = ssdN(p), m = ssdMin(p); return n ? n + "x (" + m + "')" : m + "'"; }
+function ssdLine(p){ return ssdShort(p) + '  '; }
+function ssdClock(p){ return ssdIs(p) ? Object.assign({}, p, { start: '', end: '' }) : p; }   // buang jam palsu untuk logika berbasis jam
+function dtMinR(p){ return ssdIs(p) ? ssdMin(p) : parseDurationMinutes(p.duration); }
+function ssdDurRow(kat, desc, dur){
+  if(String(kat || '').toUpperCase() === 'SSD'){ const n = ssdCount({ desc }); if(n) return n * ssdPer() + "'"; }
+  return dur;
+}
+// Entry: durasi SSD ikut jumlah kejadian di keterangan (mengalahkan hitungan dari jam)
+function ssdSyncProblem(localId, idx){
+  const de = deEntries.find(d => d.localId === localId), p = de && de.problems[idx];
+  if(!p || !ssdIs(p)) return;
+  const n = ssdCount(p); if(!n) return;
+  const v = n * ssdPer() + "'";
+  if(p.duration !== v){ p.duration = v; const el = document.getElementById('dur-' + localId + '-' + idx); if(el) el.value = v; }
+}
+function ssdCheck(entries){
+  const out = [], per = ssdPer();
+  (entries || []).forEach(de => (de.problems || []).forEach(p => {
+    if(!(String(p.desc || '').trim() || String(p.kategori || '').trim() || String(p.start || '').trim()) || !ssdIs(p)) return;
+    const n = ssdCount(p), m = ssdMin(p), typed = parseDurationMinutes(p.duration), who = 'DE ' + (de.deNumber || '?');
+    if(n && typed && typed !== m) out.push(who + ": SSD ditulis " + n + "x = " + m + "' tetapi kolom durasi " + typed + "' (yang dipakai " + m + "')");
+    else if(!n && !m) out.push(who + ': SSD tanpa durasi / jumlah kejadian (isi mis. "5x" di keterangan)');
+    else if(!n && m % per) out.push(who + ": SSD " + m + "' bukan kelipatan " + per + " menit (1x = " + per + "')");
+  }));
+  return out;
+}
+function ssdConfirm(data){
+  const issues = ssdCheck(data.deEntries); if(!issues.length) return true;
+  const lines = issues.slice(0, 8).map(t => '• ' + t).join('\n'), more = issues.length > 8 ? '\n… dan ' + (issues.length - 8) + ' temuan lain' : '';
+  return confirm('⚠ Cek downtime SSD: ' + issues.length + ' temuan\n\n' + lines + more + '\n\nTetap simpan ke Drive?');
+}
+
 function dtMinutes(p){
+  if(ssdIs(p)) return ssdMin(p);
   const m = /(\d+)/.exec(String(p.duration || '')) || /(\d+)/.exec(computeDuration(p.start, p.end) || '');
   return m ? parseInt(m[1], 10) : 0;
 }
@@ -6838,7 +6896,7 @@ function sheetParseRows(rows, fixedCols){
     const dmin = Number.isFinite(menit) ? menit : parseDurationMinutes(computeDuration(stop, start));
     out.push({
       date, shift: sm[1], group: sm[2].toUpperCase(), mc, start: stop, end: start,
-      duration: Number.isFinite(menit) ? `${menit}'` : computeDuration(stop, start),
+      duration: ssdDurRow(katApp, desc, Number.isFinite(menit) ? `${menit}'` : computeDuration(stop, start)),
       kategori: katApp, desc,
       idm: isIdm && dmin >= SHEET_SYNC.idleMinMenit,   // true = IDM penuh shift (>= 480 mnt) -> DE idle
       idmAny: isIdm, min: dmin,                         // semua baris IDM + menitnya (untuk info di status sinkron)
@@ -7302,7 +7360,7 @@ function updateSummary(){
   document.getElementById('stDe').textContent = ds.length;
   document.getElementById('stProd').textContent = prods.size;
   document.getElementById('stProb').textContent = probs.length;
-  const pMin = p => parseInt(p.duration, 10) || parseInt(computeDuration(p.start, p.end), 10) || 0;
+  const pMin = p => ssdIs(p) ? ssdMin(p) : (parseInt(p.duration, 10) || parseInt(computeDuration(p.start, p.end), 10) || 0);
   const dtMin = probs.reduce((a, x) => a + pMin(x.p), 0);
   const setTxt = (id, v) => { const el = document.getElementById(id); if(el) el.textContent = v; };
   { const tot = ds.length + idleRows.length, rg = document.getElementById('stRing');
@@ -11457,7 +11515,7 @@ function cmpStats(entries){
   const all = (entries || []).filter(d => d && d.deNumber);
   const ds = all.filter(d => !cmpIsIdle(d)), act = new Set(ds.map(d => String(d.deNumber)));
   const idle = new Set(all.filter(d => cmpIsIdle(d) && !act.has(String(d.deNumber))).map(d => String(d.deNumber)));
-  const pMin = p => parseInt(p.duration, 10) || parseInt(computeDuration(p.start, p.end), 10) || 0;
+  const pMin = p => ssdIs(p) ? ssdMin(p) : (parseInt(p.duration, 10) || parseInt(computeDuration(p.start, p.end), 10) || 0);
   const probs = [], cat = {}, per = {};
   ds.forEach(d => {
     const k = String(d.deNumber), o = per[k] || (per[k] = { de: k, prods: [], items: [], dt: 0, n: 0, idle: false });
