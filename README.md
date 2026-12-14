@@ -438,6 +438,17 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - Tab Rencana dan teks WhatsApp rencana harian juga memuat total per jenis.
 - Teknis: `dpCatOf`, `dpCatTotals`, `dpCatCard`, `dpCatWeek` di `www/index.html`. Tanpa perubahan Java.
 
+## Perubahan 1.6.2
+
+**Downtime kategori SSD (Short Stop Downtime), terutama di mesin Combibloc**
+- Kolom jam (mulai/selesai) TIDAK dianggap jam sebenarnya, hanya durasi.
+- Tidak ikut aturan jam: pindah ke tanggal berikutnya (Shift 3), pemecahan lewat 00.00,
+pola jam di analisis downtime.
+- 1x kejadian = 3 menit. Jumlah kejadian dibaca dari keterangan ("5x", "5 x", "5 kali", "x5"),mis. 5x = 15 menit. Bila tidak ada jumlah di keterangan, dipakai durasi yang tertulis.
+- Laporan teks & gambar menampilkan "5x (15')" (bukan jam palsu).
+- Pengecekan saat Simpan ke Drive: SSD yang durasinya bukan kelipatan 3 menit, tanpa durasi/jumlah, atau jumlahnya tidak cocok dengan kolom durasi -> muncul daftar temuan.
+
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
