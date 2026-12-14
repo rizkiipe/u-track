@@ -431,6 +431,13 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 - filter di rework robot utk memudahkan tracing
 - export ke excel dan penambahan grafik agingnya
 
+## Perubahan 1.6.1
+
+**Daily Planning: total per jenis per hari**
+- Plan vs Aktual: kartu **Total per jenis** (Milk, Tea, Juice, Healthy) untuk hari terpilih, berisi rencana, aktual, selisih, %, dan total, serta tabel **Total per hari** untuk satu week.
+- Tab Rencana dan teks WhatsApp rencana harian juga memuat total per jenis.
+- Teknis: `dpCatOf`, `dpCatTotals`, `dpCatCard`, `dpCatWeek` di `www/index.html`. Tanpa perubahan Java.
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
