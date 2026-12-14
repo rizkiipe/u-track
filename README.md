@@ -425,6 +425,12 @@ Merangkum perubahan setelah 1.4.4 (termasuk 1.4.5 sampai 1.4.7).
 **Tes otomatis aturan bisnis**
 - File baru `tests/rules.test.mjs` (18 tes) menjalankan fungsi langsung dari `index.html`: aturan CIP 300 menit, efisiensi, idle, laporan DE/FM, Cek sebelum simpan, dan roster. Bagian yang belum ada otomatis dilewati. Dijalankan dengan `node --test tests/*.test.mjs`.
 
+## Perubahan 1.6.0
+
+**Penambahan filter utk rework dan export grafik**
+- filter di rework robot utk memudahkan tracing
+- export ke excel dan penambahan grafik agingnya
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
