@@ -732,7 +732,8 @@ html[data-theme="light"] .fx-chip{background:rgba(var(--acc-rgb),.10);color:var(
     </div>
     <div class="section-label"><span>Daftar Mesin DE</span><div class="line"></div></div>
   <div style="display:flex;gap:8px;margin-bottom:12px">
-    <button class="add-de" style="margin-top:0;flex:1;width:auto;display:inline-flex;align-items:center;justify-content:center;gap:8px" onclick="addAllDE()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.2"/><path d="M12 2v2.8M12 19.2V22M2 12h2.8M19.2 12H22M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span>Tambahkan Semua No. DE</span></button>
+    <button class="add-de" style="margin-top:0;flex:3;min-width:0;width:auto;padding:12px 6px;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:6px" onclick="addAllDE()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.2"/><path d="M12 2v2.8M12 19.2V22M2 12h2.8M19.2 12H22M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span>Tambahkan Semua No. DE</span></button>
+    <button id="btnAddPrev" class="add-de" style="margin-top:0;flex:1;min-width:0;width:auto;padding:8px 4px;font-size:11px;line-height:1.25;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:3px" onclick="addDEFromPrevShift()" title="Tambah mesin + SKU dari shift sebelumnya, lengkap dengan Kode Box dan PB" aria-label="Tambah mesin dan SKU dari shift sebelumnya"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="20" height="20" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4.5v4h4"/><path d="M12 7.5V12l3 2"/></svg><span>+ SKU shift lalu</span></button>
     <button class="add-de" style="margin-top:0;width:auto;padding:8px 10px;font-size:11px;align-self:center;display:inline-flex;align-items:center;justify-content:center;gap:4px;border-color:var(--red,#ff6b6b);color:var(--red,#ff6b6b);background:rgba(255,107,107,.06)" onclick="clearDEList()" aria-label="Hapus semua mesin di daftar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l.8 12.5h9.4L17.5 7M10 11v5M14 11v5"/></svg><span>CLEAR</span></button>
   </div>
   <div style="display:flex;gap:8px;margin-bottom:12px">
@@ -2976,6 +2977,74 @@ function addAllDE(){ addDEGroup(DE_NUMBERS, 'DE'); }
 function addDE1(){ addDEGroup(DE1_NUMBERS, 'DE 1'); }
 function addDE2(){ addDEGroup(DE2_NUMBERS, 'DE 2'); }
 function addDE3(){ addDEGroup(DE3_NUMBERS, 'DE 3'); }
+
+// Tambah mesin DE + SKU dari laporan shift sebelumnya (Drive), lengkap dengan Kode Box & PB.
+// Aturan lanjut/finish sama dengan "Kode Box ikut shift sebelumnya" (findPrevShiftBox / applyPrevShiftBox).
+let _addPrevBusy = false;
+async function addDEFromPrevShift(){
+  if(_addPrevBusy) return;
+  const dateStr = document.getElementById('meta-tanggal').value, shift = document.getElementById('meta-shift').value;
+  if(!dateStr || SHIFT_ORDER.indexOf(shift) < 0){ showStatus('⚠ Isi Tanggal dan Shift dulu', 'error'); return; }
+  const btn = document.getElementById('btnAddPrev');
+  _addPrevBusy = true; if(btn) btn.disabled = true;
+  try{
+    const pv = shiftBack(dateStr, shift);
+    showStatus('Mengambil laporan ' + pv.shift + ' (' + pv.date + ') dari Drive…', 'info');
+    await getAccessToken();
+    delete _prevShiftCache[pv.date];   // selalu ambil yang terbaru
+    const reps = (await loadReportsForDate(pv.date)).filter(r => r.meta.shift === pv.shift && (!r.meta.tanggal || r.meta.tanggal === pv.date));
+    if(!reps.length){ showStatus('ℹ Laporan ' + pv.shift + ' (' + pv.date + ') tidak ditemukan di Drive', 'info'); return; }
+    // per nomor DE: produk TERAKHIR yang diinput (urut fillOrder lalu urutan input), dari laporan terbaru yang memuat DE itu
+    const by = new Map();
+    cmpMerge(reps).entries.forEach((e, i) => { const k = String(e.deNumber || '').trim(); if(!k) return; if(!by.has(k)) by.set(k, []); by.get(k).push({ e, i }); });
+    const jobs = []; let idle = 0;
+    by.forEach((arr, k) => {
+      arr.sort((a, b) => ((a.e.fillOrder || 0) - (b.e.fillOrder || 0)) || (a.i - b.i));
+      const last = arr[arr.length - 1].e, n = Number(k);
+      if(!DE_NUMBERS.includes(n)) return;
+      if(deIsIdle(last)){ idle++; return; }
+      const sku = String(last.productType || '').trim();
+      if(sku) jobs.push({ n, sku });
+    });
+    if(!jobs.length){ showStatus('ℹ Tidak ada mesin ber-SKU di ' + pv.shift + ' (' + pv.date + ')' + (idle ? ' · ' + idle + ' mesin idle' : ''), 'info'); return; }
+    jobs.sort((a, b) => DE_NUMBERS.indexOf(a.n) - DE_NUMBERS.indexOf(b.n));
+    const have = new Map();
+    deEntries.forEach(d => { const k = String(d.deNumber || ''); if(k && !have.has(k)) have.set(k, d); });
+    const touched = [], badSku = []; let existed = 0;
+    jobs.forEach(j => {
+      let de = have.get(String(j.n));
+      if(de){ if(String(de.productType || '').trim()){ existed++; return; } }   // sudah ada & sudah ber-SKU: jangan disentuh
+      else{
+        de = deEntries.find(d => !d.deNumber) || (deEntries.push(newDE()), deEntries[deEntries.length - 1]);
+        updateDeNumber(de.localId, String(j.n), true);
+        have.set(String(j.n), de);
+      }
+      if(!(DE_SKU_MAP[j.n] || []).includes(j.sku)){ badSku.push('DE ' + j.n + ': ' + j.sku); return; }
+      de.productType = j.sku;
+      touched.push(de);
+    });
+    let follow = 0, fresh = 0;
+    for(const de of touched){
+      de.runType = 'lanjut';
+      pullPBForEntry(de);
+      const prefix = buildBoxCodePrefix(de); if(prefix){ de.boxCode = prefix; de.boxCodeAuto = true; }
+      refreshBoxCode2(de);
+      const info = await findPrevShiftBox(de);
+      if(info && info.follow){ if(await applyPrevShiftBox(de)) follow++; }
+      else if(info){ await updateRunType(de.localId, 'baru'); fresh++; }   // sudah finish / CIP FC / SKU beda -> batch baru
+    }
+    render(); updateSummary();
+    showStatus('✓ ' + touched.length + ' mesin dari ' + pv.shift + ' (' + pv.date + '): ' + follow + ' Kode Box + PB ikut' + (fresh ? ', ' + fresh + ' Jalan Baru' : '')
+      + (idle ? ' · ' + idle + ' idle dilewati' : '') + (existed ? ' · ' + existed + ' sudah ada' : '') + (badSku.length ? ' · SKU tidak cocok master: ' + badSku.slice(0, 3).join(', ') + (badSku.length > 3 ? ' …' : '') : ''),
+      badSku.length ? 'info' : 'success');
+  }catch(err){
+    console.error(err);
+    if(isNetErr(err)) showStatus('📴 Tidak ada koneksi — laporan shift sebelumnya tidak bisa diambil', 'info');
+    else showStatus('✕ Gagal mengambil shift sebelumnya: ' + ((err && err.message) || 'unknown error'), 'error');
+  }finally{
+    _addPrevBusy = false; if(btn) btn.disabled = false;
+  }
+}
 
 // Hapus semua mesin DE yang sudah ditambahkan ke daftar (data pengawas/info di atas tidak ikut terhapus).
 function clearDEList(){
@@ -12271,7 +12340,7 @@ Object.assign(window, {
   matCopyAll, matCopyOne, matShareWA, matSetFmt, matSetScope,
   cmpLoad, cmpToggle,
   dpImportFile, dpPickWeek, dpPickDay, dpPickView, dpPickShift, dpLoadActual, dpFillEntry, dpShareDay, dpCopyDay, dpDelWeek, dpOpenProc,
-  addDE, addProductSeg, addAllDE, clearDEList, addDE1, addDE2, addDE3, removeDE, addProblem, removeProblem, updateField, updateDeNumber, updateProblem, setStatus,
+  addDE, addProductSeg, addAllDE, addDEFromPrevShift, clearDEList, addDE1, addDE2, addDE3, removeDE, addProblem, removeProblem, updateField, updateDeNumber, updateProblem, setStatus,
   updateMachineType, updateProductType, updateRunType, updateBoxCode, updateBoxCode2, regenerateExpiryFromLDate, handleTanggalChange, handleShiftChange, handleGroupChange,
   setDePhoto, removeDePhoto, closeLightbox, downloadInteractive, setImageMode, setImageLine, setImageLayout, zoomPreview, toggleImgOpts, setImagePart, downloadBothImages,
   setReportLine, copyReport, copyReportGroup, copyImageGroup, setImageGroup, downloadTxt, saveJSON, loadJSON, generateDeImage, copyImage, downloadImage,
