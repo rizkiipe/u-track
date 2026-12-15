@@ -455,6 +455,13 @@ pola jam di analisis downtime.
 - Aturan sama dengan "Kode Box ikut shift sebelumnya": SKU sama dan belum finish → Kode Box, PB, Lot, Expire, huruf batch ikut; sudah finish atau akhir Shift 3 CIP FC → Jalan Baru. Mesin idle dilewati; mesin yang sudah ber-SKU tidak disentuh.
 - Teknis: `addDEFromPrevShift` di `www/index.html`. Tanpa perubahan Java.
 
+## Perubahan 1.6.4
+
+**Perapihan data di rework data**
+- Data rework yg sudah ada di data rework selesai akan dihapus
+- Proses ini akan diminta persetujuan terlebih dahulu
+- Integrasi ini agar data tidak tercetak double
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
