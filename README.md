@@ -448,6 +448,12 @@ pola jam di analisis downtime.
 - Laporan teks & gambar menampilkan "5x (15')" (bukan jam palsu).
 - Pengecekan saat Simpan ke Drive: SSD yang durasinya bukan kelipatan 3 menit, tanpa durasi/jumlah, atau jumlahnya tidak cocok dengan kolom durasi -> muncul daftar temuan.
 
+## Perubahan 1.6.3
+
+**Filling-DE → Entry: tombol "+ SKU shift lalu"**
+- Tombol "Tambahkan Semua No. DE" dikecilkan jadi 75%; di sebelahnya (25%) tombol baru yang menambah mesin DE beserta SKU dari laporan shift sebelumnya di Drive, lengkap dengan Kode Box dan PB.
+- Aturan sama dengan "Kode Box ikut shift sebelumnya": SKU sama dan belum finish → Kode Box, PB, Lot, Expire, huruf batch ikut; sudah finish atau akhir Shift 3 CIP FC → Jalan Baru. Mesin idle dilewati; mesin yang sudah ber-SKU tidak disentuh.
+- Teknis: `addDEFromPrevShift` di `www/index.html`. Tanpa perubahan Java.
 
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
