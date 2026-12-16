@@ -12220,6 +12220,7 @@ function dpCatTotals(p, date, planOnly){
         const rows = tl[s] || []; let row = null;
         if(rows.length === 1) row = rows[0];
         else if(rows.length) row = rows.find(r => { const sk = dpSkuApp(r.sku, r.ml); return sk && (DE_SKU_MAP[f.no] || []).includes(sk); }) || rows.slice().sort((x, y) => y.vol - x.vol)[0];
+        else row = dpCatCarry(p, date, f.no, tl);
         add(out.act, row ? dpCatOf(row.sku) : 'LAIN', v); out.actTot += v;
       });
     });
@@ -12230,6 +12231,18 @@ function dpCatTotals(p, date, planOnly){
     if(v > 0){ add(out.act, 'LAIN', v); out.actTot += v; }
   });
   return out;
+}
+// shift tanpa produk terencana (sebelum "mulai S2/S3" pertama): ikut produk terakhir FM itu di hari sebelumnya
+// (dalam week yang sama); bila tidak ada, ikut produk pertama yang direncanakan hari itu
+function dpCatCarry(p, date, fmNo, tl){
+  for(let d = dpAddDays(date, -1); d >= p.start; d = dpAddDays(d, -1)){
+    const g = dpGroups(p, d).find(x => x.fms.some(f => f.no === fmNo));
+    if(!g) continue;
+    const t = dpTimeline(g);
+    for(let s = 2; s >= 0; s--) if(t[s].length) return t[s][t[s].length - 1];
+  }
+  for(let s = 0; s < 3; s++) if(tl[s] && tl[s].length) return tl[s][0];
+  return null;
 }
 function dpCatLines(p, date){
   const t = dpCatTotals(p, date, true);
@@ -12271,10 +12284,10 @@ function dpCatWeek(p, withAct){
     cols.forEach(c => { sumP[c[0]] = (sumP[c[0]] || 0) + (x.t.plan[c[0]] || 0); if(ha) sumA[c[0]] = (sumA[c[0]] || 0) + (x.t.act[c[0]] || 0); });
     totP += x.t.planTot; if(ha) totA += x.t.actTot;
     const nm = dpFmtD(x.d.date);
-    return [x.d.date === DP.day ? '<b>' + nm + '</b>' : nm, ...cols.map(c => cell(x.t.plan[c[0]] || 0, ha ? (x.t.act[c[0]] || 0) : 0, ha)), cell(x.t.planTot, x.t.actTot, ha)];
+    return [x.d.date === DP.day ? '<b>' + nm + '</b>' : nm, cell(x.t.planTot, x.t.actTot, ha), ...cols.map(c => cell(x.t.plan[c[0]] || 0, ha ? (x.t.act[c[0]] || 0) : 0, ha))];
   });
-  rows.push(['<b>Total week</b>', ...cols.map(c => cell(sumP[c[0]] || 0, sumA[c[0]] || 0, anyAct)), cell(totP, totA, anyAct)]);
-  const heads = [['Hari'], ...cols.map(c => [c[1], 'right']), ['Total', 'right']];
+  rows.push(['<b>Total week</b>', cell(totP, totA, anyAct), ...cols.map(c => cell(sumP[c[0]] || 0, sumA[c[0]] || 0, anyAct))]);
+  const heads = [['Hari'], ['Total', 'right'], ...cols.map(c => [c[1], 'right'])];
   return dpCard('Total per hari · Week ' + p.week + ` <span class="badge">${dpN(totP)} L</span>`,
     rcTable(heads, rows, 150 + cols.length * 78)
     + dpMuted('Angka besar = rencana (L); "akt" = aktual DSP (hanya hari yang tab tanggalnya sudah ada). Baris Total week: rencana seluruh hari, aktual hanya hari yang sudah punya data.'));
