@@ -2089,7 +2089,7 @@ const deHasFinishAfterMidnight = e => {
 const deEndsWithCipFC = e => {
   const re = /cip[\s\-_.]*fc/i;
   if(re.test(String(e.finishInfo || ''))) return true;
-  const ps = (e.problems || []).filter(p => String(p.start || '').trim() || String(p.desc || '').trim());
+  const ps = (e.problems || []).filter(p => (String(p.start || '').trim() || String(p.desc || '').trim()) && !ssdIs(p));   // SSD: jam bukan jam sebenarnya, tidak ikut urutan waktu
   if(!ps.length) return false;
   const last = ps.map((p, i) => ({ p, i })).sort((a, b) => (_s3Key(a.p.start) - _s3Key(b.p.start)) || (a.i - b.i)).pop().p;
   return re.test(`${last.desc || ''} ${last.kategori || ''}`);
