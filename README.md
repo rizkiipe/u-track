@@ -469,6 +469,10 @@ pola jam di analisis downtime.
 - Kolom Total di tabel "Total per hari" dipindah ke sebelah kolom Hari.
 - Teknis: `dpCatCarry` di `www/index.html`. Tanpa perubahan Java.
 
+## Perubahan 1.6.6
+
+*SSD bukan jam sebenarnya, ulang patch 1.6.2a**
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
