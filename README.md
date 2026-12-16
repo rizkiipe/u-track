@@ -462,6 +462,13 @@ pola jam di analisis downtime.
 - Proses ini akan diminta persetujuan terlebih dahulu
 - Integrasi ini agar data tidak tercetak double
 
+## Perubahan 1.6.5
+
+**Total per jenis: perbaikan atribusi aktual**
+- Aktual shift sebelum "mulai S2/S3" kini mengikuti produk terakhir FM itu di hari sebelumnya (bukan "Lainnya"), sehingga Tea dan Juice tidak lagi terlihat terlalu kecil.
+- Kolom Total di tabel "Total per hari" dipindah ke sebelah kolom Hari.
+- Teknis: `dpCatCarry` di `www/index.html`. Tanpa perubahan Java.
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
