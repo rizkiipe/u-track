@@ -500,7 +500,11 @@ Temuan dari pengecekan kode 1.6.2
 
 ## Perubahan 1.6.9
 
-*perbaikan durasi ssd yg tidak akurat**
+**perbaikan durasi ssd yg tidak akurat**
+
+## Perubahan 2.0.1
+
+**Upgrade to glass theme**
 
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
