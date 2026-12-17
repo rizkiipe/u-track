@@ -3191,7 +3191,7 @@ function computeDuration(start, end){
 
 function updateProblem(localId, idx, field, value){
   updateProblemBase(localId, idx, field, value);
-  ssdSyncProblem(localId, idx);
+  ssdSyncProblem(localId, idx, field);
 }
 function updateProblemBase(localId, idx, field, value){
   const de = deEntries.find(d => d.localId === localId);
@@ -4282,7 +4282,7 @@ function makeDtDeduper(){
   const seen = new Set();
   return (date, shift, de, p) => {
     const c = dtParse(p);
-    const key = [date, shift, String(de.deNumber || '').trim(), p.start || '', p.end || '', c.code, c.text, parseDurationMinutes(p.duration)].join('|').toLowerCase();
+    const key = [date, shift, String(de.deNumber || '').trim(), p.start || '', p.end || '', c.code, c.text, parseDurationMinutes(p.duration), p.seq || ''].join('|').toLowerCase();
     if(seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -6148,6 +6148,7 @@ function dtParse(p){
   if(kat){ code = kat; text = desc; }
   else if(lead){ code = lead; text = desc.slice(first.length).replace(/^[\s,]+/, ''); }
   else { code = 'FM'; text = desc; }
+  if(String(code).toUpperCase() === 'FM' && /\bSSD\b|short\s*stop/i.test(desc)) code = 'SSD';
   // FM yang dilanjutkan sterilisasi ulang dihitung Planned DT (hanya untuk kategori FM)
   const reSteril = code.toUpperCase() === 'FM' && /(re-?\s?steril\w*|steril\w*\s+ulang)/i.test(desc);
   return { code, text: text || '-', planned: PLANNED_DT_CODES.includes(code.toUpperCase()) || reSteril, bold: BOLD_DT_CODES.includes(code.toUpperCase()) };
@@ -6155,7 +6156,7 @@ function dtParse(p){
 // ---- SSD (Short Stop Downtime): kolom jam bukan jam sebenarnya, hanya durasi. 1x kejadian = 3 menit ----
 function ssdPer(){ return 3; }   // menit per 1x kejadian SSD
 function ssdIs(p){ return !!p && dtParse(p).code.toUpperCase() === 'SSD'; }
-// jumlah kejadian dari keterangan: "5x", "5 x", "5 kali", "x5" (beberapa angka dijumlah, mis. "3x labeling, 2x sensor")
+// jumlah kejadian dari keterangan: "5x", "5 x", "5 kali", "x5" (beberapa angka dijumlah)
 function ssdCount(p){
   const d = String(p.desc || ''); let n = 0, m, any = false;
   const re = /(?:^|[^\d.:])(\d{1,3})\s*(?:x|kali|kl)\b/gi;
@@ -6163,45 +6164,52 @@ function ssdCount(p){
   if(!any){ m = /\bx\s*(\d{1,3})\b/i.exec(d); if(m){ n = parseInt(m[1], 10); any = true; } }
   return any ? n : 0;
 }
-// menit SSD: jumlah kejadian x 3; bila tidak ada jumlah, pakai durasi yang tertulis
-function ssdMin(p){
-  const n = ssdCount(p);
-  if(n) return n * ssdPer();
-  const m = /(\d+)/.exec(String(p.duration || '')) || /(\d+)/.exec(computeDuration(p.start, p.end) || '');
-  return m ? parseInt(m[1], 10) : 0;
+function ssdDur(p){ const m = /(\d+)/.exec(String(p.duration || '')); return m ? parseInt(m[1], 10) : 0; }
+// jumlah kejadian: angka "Nx" di keterangan; bila tidak ada, durasi tertulis yang kelipatan 3 (15' = 5x); selain itu 1x
+function ssdN(p){
+  const n = ssdCount(p); if(n) return n;
+  const d = ssdDur(p), per = ssdPer();
+  return d > 0 && d % per === 0 ? d / per : 1;
 }
-function ssdN(p){ const n = ssdCount(p); if(n) return n; const m = ssdMin(p); return m && m % ssdPer() === 0 ? m / ssdPer() : 0; }
-function ssdShort(p){ const n = ssdN(p), m = ssdMin(p); return n ? n + "x (" + m + "')" : m + "'"; }
+function ssdMin(p){ return ssdN(p) * ssdPer(); }
+function ssdShort(p){ const n = ssdN(p); return n + "x (" + (n * ssdPer()) + "')"; }
 function ssdLine(p){ return ssdShort(p) + '  '; }
 function ssdClock(p){ return ssdIs(p) ? Object.assign({}, p, { start: '', end: '' }) : p; }   // buang jam palsu untuk logika berbasis jam
 function dtMinR(p){ return ssdIs(p) ? ssdMin(p) : parseDurationMinutes(p.duration); }
 function ssdDurRow(kat, desc, dur){
-  if(String(kat || '').toUpperCase() === 'SSD'){ const n = ssdCount({ desc }); if(n) return n * ssdPer() + "'"; }
-  return dur;
+  const p = { kategori: kat, desc, duration: dur };
+  return ssdIs(p) ? ssdMin(p) + "'" : dur;
 }
-// Entry: durasi SSD ikut jumlah kejadian di keterangan (mengalahkan hitungan dari jam)
-function ssdSyncProblem(localId, idx){
+// Entry: durasi SSD dinormalkan (jumlah x 3) setiap kolom selain Durasi diubah
+function ssdSyncProblem(localId, idx, field){
+  if(field === 'duration') return;   // sedang diketik manual
   const de = deEntries.find(d => d.localId === localId), p = de && de.problems[idx];
   if(!p || !ssdIs(p)) return;
-  const n = ssdCount(p); if(!n) return;
-  const v = n * ssdPer() + "'";
+  const v = ssdMin(p) + "'";
   if(p.duration !== v){ p.duration = v; const el = document.getElementById('dur-' + localId + '-' + idx); if(el) el.value = v; }
 }
-function ssdCheck(entries){
-  const out = [], per = ssdPer();
-  (entries || []).forEach(de => (de.problems || []).forEach(p => {
-    if(!(String(p.desc || '').trim() || String(p.kategori || '').trim() || String(p.start || '').trim()) || !ssdIs(p)) return;
-    const n = ssdCount(p), m = ssdMin(p), typed = parseDurationMinutes(p.duration), who = 'DE ' + (de.deNumber || '?');
-    if(n && typed && typed !== m) out.push(who + ": SSD ditulis " + n + "x = " + m + "' tetapi kolom durasi " + typed + "' (yang dipakai " + m + "')");
-    else if(!n && !m) out.push(who + ': SSD tanpa durasi / jumlah kejadian (isi mis. "5x" di keterangan)');
-    else if(!n && m % per) out.push(who + ": SSD " + m + "' bukan kelipatan " + per + " menit (1x = " + per + "')");
-  }));
-  return out;
+// baris SSD yang isinya sama persis tetap dihitung masing-masing (bukan duplikat): beri nomor urut
+function ssdKey(parts, isSsd, seen){
+  const k = parts.join('|');
+  if(!isSsd) return k;
+  seen[k] = (seen[k] || 0) + 1;
+  return seen[k] > 1 ? k + '#' + seen[k] : k;
 }
+function ssdSeqP(p, seen){
+  if(!ssdIs(p)) return p;
+  const k = [p.start, p.end, p.kategori, p.desc, p.duration].join('|');
+  seen[k] = (seen[k] || 0) + 1;
+  return seen[k] > 1 ? Object.assign({}, p, { seq: seen[k] }) : p;
+}
+// tidak lagi meminta perbaikan/persetujuan; hanya info ringkas
 function ssdConfirm(data){
-  const issues = ssdCheck(data.deEntries); if(!issues.length) return true;
-  const lines = issues.slice(0, 8).map(t => '• ' + t).join('\n'), more = issues.length > 8 ? '\n… dan ' + (issues.length - 8) + ' temuan lain' : '';
-  return confirm('⚠ Cek downtime SSD: ' + issues.length + ' temuan\n\n' + lines + more + '\n\nTetap simpan ke Drive?');
+  let rows = 0, mins = 0;
+  (data.deEntries || []).forEach(de => (de.problems || []).forEach(p => {
+    if(!(String(p.desc || '').trim() || String(p.kategori || '').trim() || String(p.start || '').trim())) return;
+    if(ssdIs(p)){ rows++; mins += ssdMin(p); }
+  }));
+  if(rows) showStatus('ℹ SSD: ' + rows + ' baris = ' + mins + " menit (1x = " + ssdPer() + " menit, jam diabaikan)", 'info');
+  return true;
 }
 
 function dtMinutes(p){
@@ -6261,10 +6269,10 @@ function dtCipCarryOut(problems, carry, boundary){
 }
 // daftar problem untuk ditampilkan/dihitung: baris CIP yang melewati jatah dipecah jadi CIP (planned) + problem FM (unplanned)
 function dtExpandProblems(problems, carry){
-  const list = problems || [], plan = dtCipPlan(list, carry), out = [];
+  const list = problems || [], plan = dtCipPlan(list, carry), out = [], ssdSeen = {};
   list.forEach((p, i) => {
     const q = plan[i];
-    if(!q || q.un <= 0){ out.push(p); return; }
+    if(!q || q.un <= 0){ out.push(ssdSeqP(p, ssdSeen)); return; }
     if(q.pl > 0) out.push(Object.assign({}, p, { end: q.cut || p.end, duration: q.pl + "'" }));
     out.push({ start: q.cut, end: p.end, duration: q.un + "'", kategori: 'FM', desc: CIP_EXCESS_DESC + ' (kelebihan CIP >' + CIP_PLANNED_MAX_MIN + ' mnt)', auto: true });
   });
@@ -6942,7 +6950,7 @@ function sheetMinutes(v){
   return NaN;
 }
 function sheetParseRows(rows, fixedCols){
-  const c = fixedCols || sheetDetectCols(rows), out = [];
+  const c = fixedCols || sheetDetectCols(rows), out = [], ssdSeen = {};
   rows.forEach(r => {
     if(!r) return;
     const date = sheetParseDate(r[c.tanggal]);
@@ -6951,7 +6959,8 @@ function sheetParseRows(rows, fixedCols){
     if(!sm){ const m2 = /^([A-Za-z])\s*(\d)$/.exec(shiftTxt); if(m2) sm = [m2[0], m2[2], m2[1]]; }   // "C2" -> shift 2, group C
     const mc = String(r[c.mc] || '').replace(/\D/g, '');
     const stop = sheetPadTime(r[c.stop]), start = sheetPadTime(r[c.start]);
-    if(!date || !sm || !mc || !stop || !start) return;
+    const ssdRow = /(^|[,;+\s])SSD($|[,;+\s])/i.test(String(r[c.kode] || '')) || /\bSSD\b|short\s*stop/i.test(String(r[c.problem] || ''));
+    if(!date || !sm || !mc || (!ssdRow && (!stop || !start))) return;
     const kode = String(r[c.kode] || '').trim().replace(/^#.*$/, '');   // abaikan nilai error sheet (#N/A dst.)
     const prob = String(r[c.problem] || '').replace(/\s+/g, ' ').trim();
     const menit = sheetMinutes(r[c.menit]);
@@ -6971,7 +6980,7 @@ function sheetParseRows(rows, fixedCols){
       kategori: katApp, desc,
       idm: isIdm && dmin >= SHEET_SYNC.idleMinMenit,   // true = IDM penuh shift (>= 480 mnt) -> DE idle
       idmAny: isIdm, min: dmin,                         // semua baris IDM + menitnya (untuk info di status sinkron)
-      key: [date, sm[1] + sm[2].toUpperCase(), mc, stop, start, kode, prob].join('|')
+      key: ssdKey([date, sm[1] + sm[2].toUpperCase(), mc, stop, start, kode, prob], ssdRow, ssdSeen)
     });
   });
   return out;
@@ -7016,7 +7025,7 @@ function applySheetRows(rows, tgl, shiftNum, grp){
         return;
       }
       // problem manual dengan jam yang sama dianggap sudah ada
-      if(de.problems.some(p => !p.src && p.start === r.start && p.end === r.end)) return;
+      if(r.start && r.end && de.problems.some(p => !p.src && p.start === r.start && p.end === r.end)) return;
       de.problems.push(Object.assign({}, data, { src: 'sheet', srcKey: r.key }));
       added = true; changed = true;
     });
