@@ -484,6 +484,19 @@ Temuan dari pengecekan kode 1.6.2
 - Baris SSD di sheet yang kolom jamnya kosong dulu dibuang; sekarang dibaca.
 - Mengetik durasi manual di Entry tidak lagi ditimpa saat sedang diketik.
 
+## Perubahan 1.6.8
+
+**Aturan SSD diubah**
+  - SSD dikenali dari DESKRIPSI downtime: memuat kata "SSD" atau "short stop" (termasuk "short stop downtime"),
+    APA PUN kategorinya (sebelumnya hanya kategori SSD / FM).
+  - Jam mulai/selesai pada downtime SSD TIDAK dianggap jam sebenarnya, hanya dipakai untuk menghitung lama
+    menit. Tidak lagi dibaca sebagai jam di luar shift: tidak ikut pindah tanggal (Shift 3), pemecahan
+    lewat 00.00, pola jam, dan tidak ditampilkan sebagai jam di laporan / Dashboard.
+  - Menit SSD bisa berapa saja (bukan hanya kelipatan 3). Urutan acuan:
+      1. menit yang ditulis di deskripsi  (mis. "SSD 12 menit", "short stop 7'")
+      2. jumlah kejadian "Nx" di deskripsi (1x = 3 menit; 5x = 15 menit)
+      3. durasi dari kolom jam / menit
+  - Laporan teks & gambar menampilkan "(12')" tanpa jam.
 
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
