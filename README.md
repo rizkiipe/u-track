@@ -522,6 +522,12 @@ Temuan dari pengecekan kode 1.6.2
 ## Perubahan 2.1.1
 - Tombol save dan scroll bar mengikuti tema glass
 
+## Perubahan 2.2.0
+- Rekap downtime unduh excel sekarang dilengkapi dgn grafik.
+- jumlah kejadian perkategori, perhari, permesin
+- pareto kategori
+- pareto 15 masalah teratas
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
