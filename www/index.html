@@ -6153,50 +6153,40 @@ function dtParse(p){
   const reSteril = code.toUpperCase() === 'FM' && /(re-?\s?steril\w*|steril\w*\s+ulang)/i.test(desc);
   return { code, text: text || '-', planned: PLANNED_DT_CODES.includes(code.toUpperCase()) || reSteril, bold: BOLD_DT_CODES.includes(code.toUpperCase()) };
 }
-// ---- SSD (Short Stop Downtime): dikenali dari deskripsi; jam BUKAN jam sebenarnya, hanya untuk menghitung lama menit ----
-function ssdPer(){ return 3; }   // menit per 1x kejadian bila deskripsi hanya menulis "Nx"
+// ---- SSD (Short Stop Downtime): dikenali dari deskripsi; jam bukan jam sebenarnya, hanya selisihnya = durasi menit ----
 function ssdIs(p){
   if(!p) return false;
   return dtParse(p).code.toUpperCase() === 'SSD' || /\bSSD\b|short\s*stop/i.test(String(p.desc || ''));
 }
-// menit yang ditulis di deskripsi: "12 menit", "12 mnt", "12 min", "12'" (beberapa angka dijumlah)
-function ssdDescMin(p){
-  const d = String(p.desc || ''); let n = 0, any = false, m;
-  const re = /(\d+(?:[.,]\d+)?)\s*(?:menit|mnt|min(?![a-z])|['\u2019\u2032])/gi;
-  while((m = re.exec(d))){ n += parseFloat(m[1].replace(',', '.')); any = true; }
-  return any ? Math.round(n) : 0;
-}
-// jumlah kejadian di deskripsi: "5x", "5 x", "5 kali", "x5" (beberapa angka dijumlah)
-function ssdCount(p){
-  const d = String(p.desc || ''); let n = 0, m, any = false;
-  const re = /(?:^|[^\d.:])(\d{1,3})\s*(?:x|kali|kl)\b/gi;
-  while((m = re.exec(d))){ n += parseInt(m[1], 10); any = true; }
-  if(!any){ m = /\bx\s*(\d{1,3})\b/i.exec(d); if(m){ n = parseInt(m[1], 10); any = true; } }
-  return any ? n : 0;
-}
 function ssdDur(p){ const m = /(\d+)/.exec(String(p.duration || '')); return m ? parseInt(m[1], 10) : 0; }
-// menit SSD (berapa pun): menit di deskripsi > jumlah kejadian x 3 > durasi tertulis > selisih jam
+// menit dari selisih jam (jam hanya penanda durasi); null bila jam tidak lengkap
+function ssdTimeMin(p){
+  const a = timeToMin(p.start), b = timeToMin(p.end);
+  if(a === null || b === null) return null;
+  let d = (b - a + 1440) % 1440;
+  if(d > 720) d = 1440 - d;   // SSD pendek: selisih terdekat (00:05 -> 00:00 = 5 menit, bukan 1435)
+  return d;
+}
+// menit SSD = sesuai jam; bila jam tidak ada / sama, pakai durasi tertulis
 function ssdMin(p){
-  const a = ssdDescMin(p); if(a) return a;
-  const n = ssdCount(p); if(n) return n * ssdPer();
-  const d = ssdDur(p); if(d) return d;
-  const m = /(\d+)/.exec(computeDuration(p.start, p.end) || '');
-  return m ? parseInt(m[1], 10) : 0;
+  const t = ssdTimeMin(p); if(t) return t;
+  return ssdDur(p);
 }
 function ssdShort(p){ return ssdMin(p) + "'"; }
 function ssdLine(p){ return '(' + ssdMin(p) + "')  "; }
 function ssdClock(p){ return ssdIs(p) ? Object.assign({}, p, { start: '', end: '' }) : p; }   // buang jam untuk logika berbasis jam
 function dtMinR(p){ return ssdIs(p) ? ssdMin(p) : parseDurationMinutes(p.duration); }
-function ssdDurRow(kat, desc, dur){
-  const p = { kategori: kat, desc, duration: dur };
+function ssdDurRow(kat, desc, dur, start, end){
+  const p = { kategori: kat, desc, duration: dur, start, end };
   return ssdIs(p) ? ssdMin(p) + "'" : dur;
 }
-// Entry: bila deskripsi SSD memuat menit / jumlah kejadian, kolom Durasi ikut; selain itu durasi dari jam dibiarkan
+// Entry: durasi SSD mengikuti jam mulai/selesai (selisih terdekat) setiap kolom selain Durasi diubah
 function ssdSyncProblem(localId, idx, field){
   if(field === 'duration') return;   // sedang diketik manual
   const de = deEntries.find(d => d.localId === localId), p = de && de.problems[idx];
-  if(!p || !ssdIs(p) || !(ssdDescMin(p) || ssdCount(p))) return;
-  const v = ssdMin(p) + "'";
+  if(!p || !ssdIs(p)) return;
+  const t = ssdTimeMin(p); if(!t) return;
+  const v = t + "'";
   if(p.duration !== v){ p.duration = v; const el = document.getElementById('dur-' + localId + '-' + idx); if(el) el.value = v; }
 }
 // baris SSD yang isinya sama persis tetap dihitung masing-masing (bukan duplikat): beri nomor urut
@@ -6219,7 +6209,7 @@ function ssdConfirm(data){
     if(!(String(p.desc || '').trim() || String(p.kategori || '').trim() || String(p.start || '').trim())) return;
     if(ssdIs(p)){ rows++; mins += ssdMin(p); }
   }));
-  if(rows) showStatus('ℹ SSD: ' + rows + ' baris = ' + mins + " menit (jam diabaikan, hanya lama menit)", 'info');
+  if(rows) showStatus('ℹ SSD: ' + rows + ' baris = ' + mins + " menit (sesuai selisih jam, jam bukan jam sebenarnya)", 'info');
   return true;
 }
 
@@ -6987,7 +6977,7 @@ function sheetParseRows(rows, fixedCols){
     const dmin = Number.isFinite(menit) ? menit : parseDurationMinutes(computeDuration(stop, start));
     out.push({
       date, shift: sm[1], group: sm[2].toUpperCase(), mc, start: stop, end: start,
-      duration: ssdDurRow(katApp, desc, Number.isFinite(menit) ? `${menit}'` : computeDuration(stop, start)),
+      duration: ssdDurRow(katApp, desc, Number.isFinite(menit) ? `${menit}'` : computeDuration(stop, start), stop, start),
       kategori: katApp, desc,
       idm: isIdm && dmin >= SHEET_SYNC.idleMinMenit,   // true = IDM penuh shift (>= 480 mnt) -> DE idle
       idmAny: isIdm, min: dmin,                         // semua baris IDM + menitnya (untuk info di status sinkron)
@@ -7495,7 +7485,7 @@ function updateSummary(){
   ).join('') : '<tr><td colspan="5" class="hist-empty">Belum ada DE yang jalan.</td></tr>';
   document.getElementById('stProbList').innerHTML = probs.length ? probs.map(x => {
     const k = String(x.p.kategori || '').trim(), m = pMin(x.p);
-    return `<div class="prob-li fx-prob"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>DE ${escapeXml(String(x.de))}</b>${k ? fxChip(escapeXml(k), fxHue(k)) : ''}<span class="fx-t">${ssdIs(x.p) ? 'SSD · jam diabaikan' : escapeXml((x.p.start || '?') + ' – ' + (x.p.end || '?'))}</span>${m ? fxChip(m + ' mnt', 38) : ''}</div>${x.p.desc ? `<div class="fx-d">${escapeXml(String(x.p.desc))}</div>` : ''}</div>`;
+    return `<div class="prob-li fx-prob"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>DE ${escapeXml(String(x.de))}</b>${k ? fxChip(escapeXml(k), fxHue(k)) : ''}<span class="fx-t">${ssdIs(x.p) ? 'SSD · jam = durasi' : escapeXml((x.p.start || '?') + ' – ' + (x.p.end || '?'))}</span>${m ? fxChip(m + ' mnt', 38) : ''}</div>${x.p.desc ? `<div class="fx-d">${escapeXml(String(x.p.desc))}</div>` : ''}</div>`;
   }).join('') : '<div class="hist-empty">Belum ada downtime tercatat.</div>';
   try{ cmpRender(); }catch(err){ console.error('cmpRender', err); }
 }
