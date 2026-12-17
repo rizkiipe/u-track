@@ -687,6 +687,46 @@ html[data-theme="light"] .fx-chip{background:rgba(var(--acc-rgb),.10);color:var(
 .accSw span{width:30px;height:30px;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,.18)}
 .accSw.on{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(var(--acc-rgb,51,216,201),.25)}
 </style>
+<style id="glass-2">
+/* ===== 2.0.1: Glass theme (hanya tampilan) ===== */
+:root{--g-fill:rgba(32,44,74,.56);--g-strong:rgba(18,26,48,.74);--g-edge:rgba(255,255,255,.15);--g-shine:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -1px 0 rgba(255,255,255,.04);--g-drop:0 14px 34px -18px rgba(0,0,0,.75);--g-blur:blur(22px) saturate(175%)}
+:root[data-theme="light"]{--g-fill:rgba(255,255,255,.62);--g-strong:rgba(255,255,255,.72);--g-edge:rgba(255,255,255,.9);--g-shine:inset 0 1px 0 #fff,0 0 0 1px rgba(var(--acc-rgb),.14);--g-drop:0 14px 30px -18px rgba(var(--acc-rgb),.55)}
+/* cahaya latar */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:
+ radial-gradient(60vmax 45vmax at 0% 8%,rgba(var(--acc-rgb),.30),transparent 68%),
+ radial-gradient(55vmax 50vmax at 105% 38%,rgba(122,92,255,.28),transparent 68%),
+ radial-gradient(60vmax 45vmax at 20% 105%,rgba(30,140,255,.24),transparent 70%)}
+/* permukaan kaca (tanpa blur supaya scroll tetap ringan) */
+html:root :is(.de-card,.hist-row,.login-card,.pallet-entry,.ss-card,.stat,.fx-stat,.pl-cat,.rw-mini,.rw-pal){background:linear-gradient(145deg,rgba(255,255,255,.07),transparent 45%),var(--g-fill);border-color:var(--g-edge);border-radius:20px;box-shadow:var(--g-shine),var(--g-drop)}
+html:root .de-card{border-left-width:3px}
+html:root .de-card.lancar{border-left-color:var(--green)}
+html:root .de-card.belum{border-left-color:var(--red)}
+html:root .de-card.progress{border-left-color:var(--amber)}
+/* bilah melayang & popup: kaca buram */
+html:root :is(header,#topbar,#botnav,.footer-bar,.subtabs,.modal,.toast,.jumpbar button){background:var(--g-strong);border-color:var(--g-edge);-webkit-backdrop-filter:var(--g-blur);backdrop-filter:var(--g-blur)}
+html:root :is(header,#topbar){border-top-width:0;border-radius:0 0 24px 24px;box-shadow:var(--g-drop)}
+html:root #botnav{left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom));padding:6px;border:1px solid var(--g-edge);border-radius:30px;box-shadow:var(--g-shine),var(--g-drop)}
+html:root #botnav button{border-radius:24px;transition:background .2s}
+html:root #botnav button.on{background:rgba(var(--acc-rgb),.18);box-shadow:var(--g-shine)}
+html:root .subtabs{border-radius:24px;box-shadow:var(--g-shine),var(--g-drop)}
+html:root .subtabs button{border-radius:18px}
+html:root .jumpbar{background:transparent;box-shadow:none}
+html:root .modal{border-radius:28px 28px 0 0;box-shadow:var(--g-shine),var(--g-drop)}
+html:root .modal-bg{background:rgba(4,7,14,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+html:root #loginScreen{background:radial-gradient(70vmax 50vmax at 10% 10%,rgba(var(--acc-rgb),.35),transparent 70%),radial-gradient(60vmax 50vmax at 100% 90%,rgba(122,92,255,.32),transparent 70%),var(--bg)}
+html:root .toast{border-radius:999px}
+/* input & tombol */
+html:root :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea){border-radius:13px;border-color:var(--g-edge);background-color:var(--g-strong);box-shadow:inset 0 1px 3px rgba(0,0,0,.14)}
+html:root :is(input,select,textarea):focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(var(--acc-rgb),.25)}
+html:root :is(.pbtn,.footer-bar button,.modal-actions button,.status-toggle button,.add-de,.add-problem,.icon-btn,.chip,.box-tag){border-radius:999px}
+html:root :is(.btn-primary,.subtabs button.on,.jumpbar button.on){background:linear-gradient(180deg,rgba(255,255,255,.28),transparent 55%),var(--cyan);color:var(--on-cyan);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 8px 20px -8px rgba(var(--acc-rgb),.8)}
+html:root :is(#fabSave,#fabSavePm){background:linear-gradient(160deg,rgba(255,255,255,.3),transparent 55%),rgba(43,108,176,.78);-webkit-backdrop-filter:var(--g-blur);backdrop-filter:var(--g-blur);box-shadow:var(--g-shine),var(--g-drop)}
+html:root button{transition:transform .12s,filter .12s}
+html:root :is(.pbtn,.footer-bar button,.modal-actions button,.status-toggle button,.add-de,.subtabs button,#botnav button):active{transform:scale(.96)}
+/* HP tanpa dukungan blur */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:root,:root[data-theme="light"]{--g-strong:var(--panel)}}
+@media (prefers-reduced-motion:reduce){html:root button{transition:none}}
+</style>
 </head>
 <body>
 
@@ -12573,7 +12613,7 @@ Object.assign(window, {
 <div id="appVersion" style="text-align:center;font:500 11px 'IBM Plex Mono',monospace;color:var(--muted);opacity:.75;padding:14px 0 4px"></div>
 <script>
 /* APP_VERSION diisi otomatis oleh workflow rilis (jangan diubah manual). */
-var APP_VERSION = '1.6.9';
+var APP_VERSION = '2.0.1';
 (function(){
   var el = document.getElementById('appVersion');
   if(el) el.textContent = 'U-Track v' + APP_VERSION + (window.IS_NATIVE ? '' : ' · Web');
