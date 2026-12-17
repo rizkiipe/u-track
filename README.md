@@ -471,7 +471,19 @@ pola jam di analisis downtime.
 
 ## Perubahan 1.6.6
 
-*SSD bukan jam sebenarnya, ulang patch 1.6.2a**
+**SSD bukan jam sebenarnya, ulang patch 1.6.2a**
+
+## Perubahan 1.6.7
+
+**Perbaikan aturan SSD (Short Stop Downtime)**
+Temuan dari pengecekan kode 1.6.2
+- SSD hanya dikenali bila kolom Kategori = "SSD". Baris dari sheet yang kodenya kosong/FM, tetapi keterangannya memuat "SSD" / "short stop", tidak dikenali -> aturan tidak jalan di laporan. Sekarang keterangan "SSD" / "short stop" pada kategori FM/kosong otomatis dianggap SSD.
+- Aturan menit dibuat pasti: 1x = 3 menit. Jumlah kejadian = angka "Nx" di keterangan; bila tidak ada, durasi tertulis dipakai kalau kelipatan 3 (15' = 5x); selain itu dihitung 1x = 3'. Jam diabaikan sepenuhnya.Menit SSD tidak pernah lagi "tidak valid".
+- Pengecekan saat Simpan tidak lagi meminta perbaikan / persetujuan; hanya menampilkan info ringkas.
+- Beberapa baris SSD yang isinya sama persis (mis. 5 baris "SSD" dengan jam sama) sebelumnya dianggap duplikat dan terhitung SEKALI di sinkron sheet dan di rekap. Sekarang tiap baris dihitung sendiri.
+- Baris SSD di sheet yang kolom jamnya kosong dulu dibuang; sekarang dibaca.
+- Mengetik durasi manual di Entry tidak lagi ditimpa saat sedang diketik.
+
 
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
