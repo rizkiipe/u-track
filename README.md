@@ -513,6 +513,9 @@ Temuan dari pengecekan kode 1.6.2
 ## Perubahan 2.0.3
 - Opacity fix di menu atas dan bawah 0-100%
 
+## Perubahan 2.0.4
+**Fix bottom menu bar**
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
