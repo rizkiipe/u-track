@@ -21,7 +21,15 @@
           }
           EOF
 
-name: Build & Release APK
+      - name: Build APK release
+        working-directory: android
+        run: |
+          for i in 1 2 3; do
+            ./gradlew assembleRelease --no-daemon && exit 0
+            echo "Build gagal (percobaan $i), tunggu lalu coba lagi..."
+            sleep 60
+          done
+          exit 1
 
 # Satu rilis = satu versi untuk APK DAN situs https://laporan-de-uht-62ebd.web.app
 # Tiga cara memicu rilis:
