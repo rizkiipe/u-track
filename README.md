@@ -532,6 +532,10 @@ Temuan dari pengecekan kode 1.6.2
 - Fungsi cek sblm save sekarang bersanding dengan tombol save mengikuti aturan tampilan fungsi save
 - dashboard di DE skg sbg link utk edit SKU, no line, operator atau lihat downtime dgn mudah
 
+## Perubahan 2.3.5
+- perbaikan error untuk dashboard klik di no mesin dan SKU tidak sesuai
+- penambahan link dashboard di menu sterilizer dan proses
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
