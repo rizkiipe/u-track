@@ -7594,13 +7594,13 @@ function updateSummary(){
   if(rb) rb.innerHTML = (running.length || idleRows.length) ? running.map(d => {
     const np = (d.problems || []).filter(p => p.desc || p.start).length;
     const bc = parseBoxCodeParts(d);
-    return `<tr class="has-sub"><td class="de dash-tap" onclick="dashGoDe('${escapeXml(String(d.deNumber))}')">${escapeXml(String(d.deNumber))}</td>` +
-      `<td class="dash-tap" onclick="dashGoDe('${escapeXml(String(d.deNumber))}')">${d.productType ? fxChip(escapeXml(String(d.productType)), fxHue(d.productType)) : '-'}${(() => { const si = skuInfo(d.productType, d.deNumber); return si ? `<div style="color:var(--muted);font-size:11px;line-height:1.3;margin-top:3px">${escapeXml(si.nama)}</div><div style="color:var(--cyan);opacity:.8;font-size:10.5px;font-family:'IBM Plex Mono',monospace">${escapeXml(si.code)}</div>` : ''; })()}</td>` +
+    return `<tr class="has-sub"><td class="de dash-tap" data-de="${escapeXml(String(d.deNumber))}" onclick="dashGoDe(this.dataset.de)">${escapeXml(String(d.deNumber))}</td>` +
+      `<td class="dash-tap" data-de="${escapeXml(String(d.deNumber))}" onclick="dashGoDe(this.dataset.de)">${d.productType ? fxChip(escapeXml(String(d.productType)), fxHue(d.productType)) : '-'}${(() => { const si = skuInfo(d.productType, d.deNumber); return si ? `<div style="color:var(--muted);font-size:11px;line-height:1.3;margin-top:3px">${escapeXml(si.nama)}</div><div style="color:var(--cyan);opacity:.8;font-size:10.5px;font-family:'IBM Plex Mono',monospace">${escapeXml(si.code)}</div>` : ''; })()}</td>` +
       `<td class="exp">${escapeXml(shortExp(bc.expireDate))}</td>` +
       `<td${hasDualOperators(d.deNumber) ? '' : ` class="dash-tap" onclick="dashPickOp(${d.localId},'operator')"`}>${hasDualOperators(d.deNumber)
         ? `<div class="dash-tap" onclick="dashPickOp(${d.localId},'operatorCap')">Cap : ${escapeXml(String(d.operatorCap || '-'))}</div><div class="dash-tap" onclick="dashPickOp(${d.localId},'operatorBox')">Box : ${escapeXml(String(d.operatorBox || d.operator || '-'))}</div>`
         : escapeXml(String(d.operator || '-'))}</td>` +
-      `<td style="text-align:center"${np ? ` class="dash-tap" onclick="dashGoDt('${escapeXml(String(d.deNumber))}')"` : ''}>${np ? fxChip(np, 345) : '-'}</td></tr>` +
+      `<td style="text-align:center"${np ? ` class="dash-tap" data-de="${escapeXml(String(d.deNumber))}" onclick="dashGoDt(this.dataset.de)"` : ''}>${np ? fxChip(np, 345) : '-'}</td></tr>` +
       `<tr class="sub-row" style="--h:${fxHue(d.productType || '')}"><td></td><td colspan="4"><span class="lp-l">LOT · PB</span> <span class="lp-v">${escapeXml(String(bc.lotPB || '-'))}</span></td></tr>`;
   }).join('') + idleRows.map(d =>
     `<tr><td class="de">${escapeXml(String(d.deNumber))}</td><td colspan="4"><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:11.5px;letter-spacing:.06em;background:rgba(255,120,160,.16);color:#ff8fb1;border:1px solid rgba(255,120,160,.35)">IDLE</span>` +
@@ -12612,6 +12612,53 @@ function dpFillEntry(){
 }
 dpLoad();
 
+/* 2.3.3 - Dashboard Info DE: ketuk No. DE/SKU -> Entry, operator -> pilih, angka downtime -> detail */
+var st=document.createElement('style');
+st.textContent='.dash-tap{cursor:pointer;-webkit-tap-highlight-color:transparent}.dash-tap:active{opacity:.55}.dash-flash{outline:2px solid var(--cyan);outline-offset:2px;border-radius:12px;transition:outline-color .6s}';
+document.head.appendChild(st);
+function scrollToEl(el){ var sub=jbSub(); var y=el.getBoundingClientRect().top+window.scrollY-(sub?jbOffset(sub):80); window.scrollTo({top:Math.max(0,y),behavior:'smooth'}); }
+function dashGoDe(n){
+ showSub('de','entry');
+ setTimeout(function(){
+  var c=document.querySelector('#de-list > .de-card[data-de="'+n+'"]');
+  if(c){ scrollToEl(c); c.classList.add('dash-flash'); setTimeout(function(){ c.classList.remove('dash-flash'); },1400); }
+ },380);
+}
+function dashGoDt(n){
+ var el=document.querySelector('#stProbList .prob-li[data-de="'+n+'"]');
+ if(!el) return;
+ scrollToEl(el); el.classList.add('dash-flash'); setTimeout(function(){ el.classList.remove('dash-flash'); },1400);
+}
+function groupOperators(){
+ var g=(document.getElementById('meta-group')||{}).value||'', d=currentRosterDate(), set={};
+ (typeof DE_NUMBERS!=='undefined'?DE_NUMBERS:[]).forEach(function(n){ try{ operatorsForMachine(Number(n),d,g).forEach(function(x){ if(x) set[x]=1; }); }catch(e){} });
+ return Object.keys(set).sort(function(a,b){ return a.localeCompare(b,'id'); });
+}
+function dashPickOp(localId,field){
+ var de=deEntries.find(function(x){ return x.localId===localId; }); if(!de) return;
+ var cur=String(de[field]||(field==='operatorBox'?de.operator:'')||''), list=groupOperators();
+ var label=field==='operatorCap'?'Operator Cap':field==='operatorBox'?'Operator Box':'Operator';
+ var w=document.createElement('div');
+ w.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center';
+ var h='<div style="background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:18px 18px 0 0;padding:16px;width:100%;max-width:520px;max-height:75vh;display:flex;flex-direction:column"><div style="font-weight:700;font-size:15px;margin-bottom:4px">'+label+' · DE '+escapeXml(String(de.deNumber))+'</div><div style="font-size:12px;opacity:.7;margin-bottom:10px">'+(list.length?'Operator '+escapeXml((document.getElementById('meta-group')||{}).value||'')+':':'Roster group ini belum tersedia.')+'</div><div style="overflow:auto;display:flex;flex-direction:column;gap:6px">';
+ list.forEach(function(n,i){ h+='<button type="button" data-i="'+i+'" style="text-align:left;padding:12px 14px;border-radius:12px;cursor:pointer;border:1px solid '+(n===cur?'var(--cyan)':'var(--line)')+';background:'+(n===cur?'rgba(var(--acc-rgb),.18)':'var(--bg)')+';color:var(--text);font-size:15px">'+escapeXml(n)+(n===cur?'  ✓':'')+'</button>'; });
+ h+='</div><button type="button" data-x="1" class="btn-secondary" style="margin-top:10px;padding:11px;border-radius:12px;cursor:pointer">Tutup</button></div>';
+ w.innerHTML=h; document.body.appendChild(w);
+ w.addEventListener('click',function(e){
+  var b=e.target.closest('button');
+  if(!b){ if(e.target===w) w.remove(); return; }
+  if(b.dataset.x){ w.remove(); return; }
+  var name=list[+b.dataset.i];
+  updateField(localId,field,name);
+  if(field==='operatorBox'&&de.operator!==undefined&&!de.operatorBox) de.operatorBox=name;
+  w.remove();
+  try{ render(); }catch(err){}
+  updateSummary();
+  try{ draftSave(); }catch(err){}
+  try{ showStatus('✓ '+label+' DE '+de.deNumber+': '+name,'success'); }catch(err){}
+ });
+}
+
 Object.assign(window, {
   matCopyAll, matCopyOne, matShareWA, matSetFmt, matSetScope,
   cmpLoad, cmpToggle,
@@ -12630,123 +12677,9 @@ Object.assign(window, {
   planLoad, planSetIn, planToggleAuto, planChangeTab, planChangeYear, planSetCat, planSetQuery, planSetSort,
   rwLoad, rwChangeYear, rwSetMonth, rwSetQuery, rwSetSort, rwCleanCheck, rwSetDe, rwSetSku, rwSetFrom, rwSetTo, rwSetBasis, rwResetFilter, rwExportXlsx,
   pmInputProc, pmInputAll, pmResetSent, pmDashEdit, pmEdSet, pmEdAdd, pmEdDel, pmEdSave, pmEdCancel, pmDashSet, pmDashDel, pmDashDrive, pmDashRefreshPlan, pmDashPickWk, pmPickWk, pmLoadPlanFromSheet, pmUseToday, pmSaveDrive, pmOpenHist, pmLoadFile, pmDelFile, pmSet, pmTab, pmAddItem, pmDelItem, pmAddProc, pmDelProc, pmAddRow, pmDelRow, pmNew, pmCopy, pmWA,
-  ssMeta, ssSet, ssToggle, ssSetStatus, ssAddAct, ssSetAct, ssDelAct, ssAddPlan, ssSetPlan, ssDelPlan, ssAddUnit, ssDelUnit, ssReset, ssGenerate, ssCopy, ssWhatsApp
+  ssMeta, ssSet, ssToggle, ssSetStatus, ssAddAct, ssSetAct, ssDelAct, ssAddPlan, ssSetPlan, ssDelPlan, ssAddUnit, ssDelUnit, ssReset, ssGenerate, ssCopy, ssWhatsApp, dashGoDe, dashGoDt, dashPickOp
 });
 
-// Pas-kan angka di kotak neon: kalau meluap, kecilkan font sampai muat (aman untuk layar HP sempit).
-// Hemat: hanya mengamati wadah dashboard (bukan seluruh halaman), hanya mengukur ulang angka yang teks/lebarnya berubah,
-// dan memisahkan fase baca & tulis layout supaya browser tidak bolak-balik menghitung ulang tata letak.
-(function fxFitInit(){
-  const HOSTS = ['#sub-dash', '#sub-ster-dash', '#pmDash', '#planSummary', '#effSummary', '#rwSummary', '#recapDayOut'];
-  let sig = new WeakMap(), raf = 0;
-  function fit(){
-    raf = 0;
-    const todo = [];
-    document.querySelectorAll('.fx-stat b').forEach(b => {
-      if(!b.offsetParent) return;
-      const s = b.textContent + '|' + b.clientWidth;
-      if(sig.get(b) !== s) todo.push({ b, s });
-    });
-    if(!todo.length) return;
-    todo.forEach(t => { t.b.style.fontSize = ''; });                       // tulis
-    todo.forEach(t => {                                                     // baca
-      t.fs = parseFloat(getComputedStyle(t.b).fontSize); t.cw = t.b.clientWidth; t.sw = t.b.scrollWidth;
-    });
-    todo.forEach(t => {                                                     // tulis (perkiraan proporsional, satu langkah)
-      t.fs2 = t.fs;
-      if(t.sw > t.cw + 1){ t.fs2 = Math.max(10, Math.floor(t.fs * t.cw / t.sw)); t.b.style.fontSize = t.fs2 + 'px'; }
-    });
-    todo.forEach(t => {                                                     // koreksi bila masih meluap (jarang)
-      let fs = t.fs2;
-      while(t.b.scrollWidth > t.b.clientWidth + 1 && fs > 10){ fs -= 1; t.b.style.fontSize = fs + 'px'; }
-      sig.set(t.b, t.s);
-    });
-  }
-  const queue = () => { if(!raf) raf = requestAnimationFrame(fit); };
-  const refit = () => { sig = new WeakMap(); queue(); };                    // font baru selesai dimuat -> lebar teks berubah
-  const mo = new MutationObserver(queue);
-  HOSTS.forEach(sel => { const el = document.querySelector(sel); if(el) mo.observe(el, { childList: true, subtree: true, characterData: true }); });
-  const mc = new MutationObserver(queue);                                   // pindah halaman / sub-tab = class .on berubah
-  document.querySelectorAll('.page, .sub').forEach(el => mc.observe(el, { attributes: true, attributeFilter: ['class'] }));
-  window.addEventListener('resize', queue);
-  if(document.fonts){ document.fonts.addEventListener('loadingdone', refit); document.fonts.ready.then(refit); }
-  queue();
-})();
-</script>
-
-
-<div class="modal-bg" id="pbImportModal">
-  <div class="modal">
-    <div class="modal-head">
-      <h3>Impor dari Foto Tabel PB</h3>
-      <button class="close-x" onclick="closePbImport()">✕</button>
-    </div>
-    <div class="modal-body"><div id="pbImportBody"></div></div>
-  </div>
-</div>
-
-<div class="modal-bg" id="waImportModal">
-  <div class="modal">
-    <div class="modal-head">
-      <h3>Muat dari Teks WA</h3>
-      <button class="close-x" onclick="closeWaImport()">✕</button>
-    </div>
-    <div class="modal-body"><div id="waImportBody"></div></div>
-  </div>
-</div>
-
-<div id="appVersion" style="text-align:center;font:500 11px 'IBM Plex Mono',monospace;color:var(--muted);opacity:.75;padding:14px 0 4px"></div>
-<script>
-/* APP_VERSION diisi otomatis oleh workflow rilis (jangan diubah manual). */
-var APP_VERSION = '2.0.2';
-(function(){
-  var el = document.getElementById('appVersion');
-  if(el) el.textContent = 'U-Track v' + APP_VERSION + (window.IS_NATIVE ? '' : ' · Web');
-})();
-</script>
-
-<script>
-/* Semua kolom tanggal tampil dd/mm/yyyy, apa pun bahasa HP. Nilai internal tetap yyyy-mm-dd (data/Drive tidak berubah). */
-(function(){
-  var proto = HTMLInputElement.prototype;
-  var vd = Object.getOwnPropertyDescriptor(proto, 'value');
-  var vad = Object.getOwnPropertyDescriptor(proto, 'valueAsDate');
-  function fmt(v){ return /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v.slice(8) + '/' + v.slice(5, 7) + '/' + v.slice(0, 4) : ''; }
-  function sync(el){
-    var t = el._dfmt; if(!t) return;
-    var txt = fmt(vd.get.call(el)), show = txt || 'dd/mm/yyyy', cls = 'dfmt-t' + (txt ? '' : ' empty');
-    if(t.textContent !== show) t.textContent = show;
-    if(t.className !== cls) t.className = cls;
-  }
-  function enhance(el){
-    if(el.getAttribute('data-dfmt') || !el.parentNode) return;
-    el.setAttribute('data-dfmt', '1');
-    var wrap = document.createElement('span'); wrap.className = 'dfmt';
-    el.parentNode.insertBefore(wrap, el);
-    wrap.appendChild(el);
-    var t = document.createElement('span'); t.className = 'dfmt-t';
-    wrap.appendChild(t);
-    el._dfmt = t;
-    var cs = getComputedStyle(el);
-    t.style.paddingLeft = cs.paddingLeft; t.style.fontSize = cs.fontSize; t.style.fontFamily = cs.fontFamily;
-    Object.defineProperty(el, 'value', { get: function(){ return vd.get.call(this); }, set: function(v){ vd.set.call(this, v); sync(this); }, configurable: true });
-    if(vad) Object.defineProperty(el, 'valueAsDate', { get: function(){ return vad.get.call(this); }, set: function(v){ vad.set.call(this, v); sync(this); }, configurable: true });
-    sync(el);
-  }
-  function scan(){ var a = document.querySelectorAll('input[type=date]:not([data-dfmt])'); for(var i = 0; i < a.length; i++) enhance(a[i]); }
-  document.addEventListener('input', function(e){ if(e.target && e.target._dfmt) sync(e.target); }, true);
-  document.addEventListener('change', function(e){ if(e.target && e.target._dfmt) sync(e.target); }, true);
-  var pend = false;
-  new MutationObserver(function(){ if(pend) return; pend = true; requestAnimationFrame(function(){ pend = false; scan(); }); }).observe(document.documentElement, { childList: true, subtree: true });
-  setInterval(function(){ var a = document.querySelectorAll('input[type=date][data-dfmt]'); for(var i = 0; i < a.length; i++) sync(a[i]); }, 1000);
-  scan();
-})();
-</script>
-
-<div id="statusToast" class="toast"></div>
-
-<div id="photoLightbox"><img id="photoLightboxImg" alt="Foto DE"></div>
-<script>
 /* 2.3.1 - Sinkron ke akun Google (terenkripsi AES-256-GCM dengan kata sandi data milik user). */
 (function(){
 var KEYS = ['skuMasterV1','customDtCats','plan_files_extra','planIn','planYear','planTab','planAuto','plan_rem_off','plan_rem_day',
@@ -12907,56 +12840,122 @@ window.doLogout=async function(){
  origLogout();
 };
 })();
-</script>
-<script>
-/* 2.3.3 - Dashboard Info DE: ketuk No. DE / SKU -> Entry, ketuk operator -> pilih operator, ketuk angka downtime -> detail downtime */
-(function(){
-var st=document.createElement('style');
-st.textContent='.dash-tap{cursor:pointer;-webkit-tap-highlight-color:transparent}.dash-tap:active{opacity:.55}.dash-flash{outline:2px solid var(--cyan);outline-offset:2px;border-radius:12px;transition:outline-color .6s}';
-document.head.appendChild(st);
-function scrollToEl(el){ var sub=jbSub(); var y=el.getBoundingClientRect().top+window.scrollY-(sub?jbOffset(sub):80); window.scrollTo({top:Math.max(0,y),behavior:'smooth'}); }
-window.dashGoDe=function(n){
- showSub('de','entry');
- setTimeout(function(){
-  var c=document.querySelector('#de-list > .de-card[data-de="'+n+'"]');
-  if(c){ scrollToEl(c); c.classList.add('dash-flash'); setTimeout(function(){ c.classList.remove('dash-flash'); },1400); }
- },380);
-};
-window.dashGoDt=function(n){
- var el=document.querySelector('#stProbList .prob-li[data-de="'+n+'"]');
- if(!el) return;
- scrollToEl(el); el.classList.add('dash-flash'); setTimeout(function(){ el.classList.remove('dash-flash'); },1400);
-};
-function groupOperators(){
- var g=(document.getElementById('meta-group')||{}).value||'', d=currentRosterDate(), set={};
- (typeof DE_NUMBERS!=='undefined'?DE_NUMBERS:[]).forEach(function(n){ try{ operatorsForMachine(Number(n),d,g).forEach(function(x){ if(x) set[x]=1; }); }catch(e){} });
- return Object.keys(set).sort(function(a,b){ return a.localeCompare(b,'id'); });
-}
-window.dashPickOp=function(localId,field){
- var de=deEntries.find(function(x){ return x.localId===localId; }); if(!de) return;
- var cur=String(de[field]||(field==='operatorBox'?de.operator:'')||''), list=groupOperators();
- var label=field==='operatorCap'?'Operator Cap':field==='operatorBox'?'Operator Box':'Operator';
- var w=document.createElement('div');
- w.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center';
- var h='<div style="background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:18px 18px 0 0;padding:16px;width:100%;max-width:520px;max-height:75vh;display:flex;flex-direction:column"><div style="font-weight:700;font-size:15px;margin-bottom:4px">'+label+' · DE '+escapeXml(String(de.deNumber))+'</div><div style="font-size:12px;opacity:.7;margin-bottom:10px">'+(list.length?'Operator '+escapeXml((document.getElementById('meta-group')||{}).value||'')+':':'Roster group ini belum tersedia.')+'</div><div style="overflow:auto;display:flex;flex-direction:column;gap:6px">';
- list.forEach(function(n,i){ h+='<button type="button" data-i="'+i+'" style="text-align:left;padding:12px 14px;border-radius:12px;cursor:pointer;border:1px solid '+(n===cur?'var(--cyan)':'var(--line)')+';background:'+(n===cur?'rgba(var(--acc-rgb),.18)':'var(--bg)')+';color:var(--text);font-size:15px">'+escapeXml(n)+(n===cur?'  ✓':'')+'</button>'; });
- h+='</div><button type="button" data-x="1" class="btn-secondary" style="margin-top:10px;padding:11px;border-radius:12px;cursor:pointer">Tutup</button></div>';
- w.innerHTML=h; document.body.appendChild(w);
- w.addEventListener('click',function(e){
-  var b=e.target.closest('button');
-  if(!b){ if(e.target===w) w.remove(); return; }
-  if(b.dataset.x){ w.remove(); return; }
-  var name=list[+b.dataset.i];
-  updateField(localId,field,name);
-  if(field==='operatorBox'&&de.operator!==undefined&&!de.operatorBox) de.operatorBox=name;
-  w.remove();
-  try{ render(); }catch(err){}
-  updateSummary();
-  try{ draftSave(); }catch(err){}
-  try{ showStatus('✓ '+label+' DE '+de.deNumber+': '+name,'success'); }catch(err){}
- });
-};
+
+
+// Pas-kan angka di kotak neon: kalau meluap, kecilkan font sampai muat (aman untuk layar HP sempit).
+// Hemat: hanya mengamati wadah dashboard (bukan seluruh halaman), hanya mengukur ulang angka yang teks/lebarnya berubah,
+// dan memisahkan fase baca & tulis layout supaya browser tidak bolak-balik menghitung ulang tata letak.
+(function fxFitInit(){
+  const HOSTS = ['#sub-dash', '#sub-ster-dash', '#pmDash', '#planSummary', '#effSummary', '#rwSummary', '#recapDayOut'];
+  let sig = new WeakMap(), raf = 0;
+  function fit(){
+    raf = 0;
+    const todo = [];
+    document.querySelectorAll('.fx-stat b').forEach(b => {
+      if(!b.offsetParent) return;
+      const s = b.textContent + '|' + b.clientWidth;
+      if(sig.get(b) !== s) todo.push({ b, s });
+    });
+    if(!todo.length) return;
+    todo.forEach(t => { t.b.style.fontSize = ''; });                       // tulis
+    todo.forEach(t => {                                                     // baca
+      t.fs = parseFloat(getComputedStyle(t.b).fontSize); t.cw = t.b.clientWidth; t.sw = t.b.scrollWidth;
+    });
+    todo.forEach(t => {                                                     // tulis (perkiraan proporsional, satu langkah)
+      t.fs2 = t.fs;
+      if(t.sw > t.cw + 1){ t.fs2 = Math.max(10, Math.floor(t.fs * t.cw / t.sw)); t.b.style.fontSize = t.fs2 + 'px'; }
+    });
+    todo.forEach(t => {                                                     // koreksi bila masih meluap (jarang)
+      let fs = t.fs2;
+      while(t.b.scrollWidth > t.b.clientWidth + 1 && fs > 10){ fs -= 1; t.b.style.fontSize = fs + 'px'; }
+      sig.set(t.b, t.s);
+    });
+  }
+  const queue = () => { if(!raf) raf = requestAnimationFrame(fit); };
+  const refit = () => { sig = new WeakMap(); queue(); };                    // font baru selesai dimuat -> lebar teks berubah
+  const mo = new MutationObserver(queue);
+  HOSTS.forEach(sel => { const el = document.querySelector(sel); if(el) mo.observe(el, { childList: true, subtree: true, characterData: true }); });
+  const mc = new MutationObserver(queue);                                   // pindah halaman / sub-tab = class .on berubah
+  document.querySelectorAll('.page, .sub').forEach(el => mc.observe(el, { attributes: true, attributeFilter: ['class'] }));
+  window.addEventListener('resize', queue);
+  if(document.fonts){ document.fonts.addEventListener('loadingdone', refit); document.fonts.ready.then(refit); }
+  queue();
 })();
 </script>
+
+
+<div class="modal-bg" id="pbImportModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>Impor dari Foto Tabel PB</h3>
+      <button class="close-x" onclick="closePbImport()">✕</button>
+    </div>
+    <div class="modal-body"><div id="pbImportBody"></div></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="waImportModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>Muat dari Teks WA</h3>
+      <button class="close-x" onclick="closeWaImport()">✕</button>
+    </div>
+    <div class="modal-body"><div id="waImportBody"></div></div>
+  </div>
+</div>
+
+<div id="appVersion" style="text-align:center;font:500 11px 'IBM Plex Mono',monospace;color:var(--muted);opacity:.75;padding:14px 0 4px"></div>
+<script>
+/* APP_VERSION diisi otomatis oleh workflow rilis (jangan diubah manual). */
+var APP_VERSION = '2.0.2';
+(function(){
+  var el = document.getElementById('appVersion');
+  if(el) el.textContent = 'U-Track v' + APP_VERSION + (window.IS_NATIVE ? '' : ' · Web');
+})();
+</script>
+
+<script>
+/* Semua kolom tanggal tampil dd/mm/yyyy, apa pun bahasa HP. Nilai internal tetap yyyy-mm-dd (data/Drive tidak berubah). */
+(function(){
+  var proto = HTMLInputElement.prototype;
+  var vd = Object.getOwnPropertyDescriptor(proto, 'value');
+  var vad = Object.getOwnPropertyDescriptor(proto, 'valueAsDate');
+  function fmt(v){ return /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v.slice(8) + '/' + v.slice(5, 7) + '/' + v.slice(0, 4) : ''; }
+  function sync(el){
+    var t = el._dfmt; if(!t) return;
+    var txt = fmt(vd.get.call(el)), show = txt || 'dd/mm/yyyy', cls = 'dfmt-t' + (txt ? '' : ' empty');
+    if(t.textContent !== show) t.textContent = show;
+    if(t.className !== cls) t.className = cls;
+  }
+  function enhance(el){
+    if(el.getAttribute('data-dfmt') || !el.parentNode) return;
+    el.setAttribute('data-dfmt', '1');
+    var wrap = document.createElement('span'); wrap.className = 'dfmt';
+    el.parentNode.insertBefore(wrap, el);
+    wrap.appendChild(el);
+    var t = document.createElement('span'); t.className = 'dfmt-t';
+    wrap.appendChild(t);
+    el._dfmt = t;
+    var cs = getComputedStyle(el);
+    t.style.paddingLeft = cs.paddingLeft; t.style.fontSize = cs.fontSize; t.style.fontFamily = cs.fontFamily;
+    Object.defineProperty(el, 'value', { get: function(){ return vd.get.call(this); }, set: function(v){ vd.set.call(this, v); sync(this); }, configurable: true });
+    if(vad) Object.defineProperty(el, 'valueAsDate', { get: function(){ return vad.get.call(this); }, set: function(v){ vad.set.call(this, v); sync(this); }, configurable: true });
+    sync(el);
+  }
+  function scan(){ var a = document.querySelectorAll('input[type=date]:not([data-dfmt])'); for(var i = 0; i < a.length; i++) enhance(a[i]); }
+  document.addEventListener('input', function(e){ if(e.target && e.target._dfmt) sync(e.target); }, true);
+  document.addEventListener('change', function(e){ if(e.target && e.target._dfmt) sync(e.target); }, true);
+  var pend = false;
+  new MutationObserver(function(){ if(pend) return; pend = true; requestAnimationFrame(function(){ pend = false; scan(); }); }).observe(document.documentElement, { childList: true, subtree: true });
+  setInterval(function(){ var a = document.querySelectorAll('input[type=date][data-dfmt]'); for(var i = 0; i < a.length; i++) sync(a[i]); }, 1000);
+  scan();
+})();
+</script>
+
+<div id="statusToast" class="toast"></div>
+
+<div id="photoLightbox"><img id="photoLightboxImg" alt="Foto DE"></div>
+
+
 </body>
 </html>
