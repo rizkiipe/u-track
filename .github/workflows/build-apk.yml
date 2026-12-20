@@ -1,35 +1,4 @@
-      - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('package-lock.json', 'scripts/patch-android.py') }}
-          restore-keys: gradle-${{ runner.os }}-
-
-      - name: Mirror Maven (hindari 429 dari repo.maven.apache.org)
-        run: |
-          mkdir -p ~/.gradle/init.d
-          cat > ~/.gradle/init.d/mirror.gradle <<'EOF'
-          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
-          beforeSettings { s ->
-            s.pluginManagement.repositories { maven { url mirror } }
-          }
-          allprojects {
-            buildscript { repositories { maven { url mirror } } }
-            repositories { maven { url mirror } }
-          }
-          EOF
-
-      - name: Build APK release
-        working-directory: android
-        run: |
-          for i in 1 2 3; do
-            ./gradlew assembleRelease --no-daemon && exit 0
-            echo "Build gagal (percobaan $i), tunggu lalu coba lagi..."
-            sleep 60
-          done
-          exit 1
+name: Build & Release APK
 
 # Satu rilis = satu versi untuk APK DAN situs https://laporan-de-uht-62ebd.web.app
 # Tiga cara memicu rilis:
@@ -86,7 +55,7 @@ jobs:
         run: |
           node scripts/check-handlers.mjs www/index.html
           node --test tests/rules.test.mjs
-          
+
       - name: Tentukan versi
         env:
           INPUT_VERSION: ${{ inputs.version }}
@@ -171,9 +140,38 @@ jobs:
           echo "::add-mask::$PASS"
           echo "KS_PASS=$PASS" >> "$GITHUB_ENV"
 
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package-lock.json', 'scripts/patch-android.py') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Mirror Maven (hindari 429 dari repo.maven.apache.org)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'EOF'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          beforeSettings { s ->
+            s.pluginManagement.repositories { maven { url mirror } }
+          }
+          allprojects {
+            buildscript { repositories { maven { url mirror } } }
+            repositories { maven { url mirror } }
+          }
+          EOF
+
       - name: Build APK release
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon
+        run: |
+          for i in 1 2 3; do
+            ./gradlew assembleRelease --no-daemon && exit 0
+            echo "Build gagal (percobaan $i), tunggu lalu coba lagi..."
+            sleep 60
+          done
+          exit 1
 
       - name: Tanda tangani APK
         run: |
