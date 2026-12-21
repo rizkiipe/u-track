@@ -165,6 +165,11 @@ T('dtSplitMin: CIP lebih dari 300 menit, pengecualian idle', ['dtSplitMin'], ({ 
   assert.deepEqual(plain(dtSplitMin(P('', '', '', 'NP', 'x'), 60)), { planned: 60, unplanned: 0, over: false });
 });
 
+T('dtSplitMin: CIP weekly maks. 780 menit', ['dtSplitMin'], ({ dtSplitMin }) => {
+  assert.deepEqual(plain(dtSplitMin(P('', '', '', 'CIP', 'CIP weekly'), 780)), { planned: 780, unplanned: 0, over: false });
+  assert.deepEqual(plain(dtSplitMin(P('', '', '', 'CIP', 'CIP weekly'), 900)), { planned: 780, unplanned: 120, over: true });
+});
+
 T('dtStats: efisiensi = (Eff Hr - Unplanned) / Eff Hr', ['dtStats'], ({ dtStats }) => {
   const st = dtStats([P('06:00', '08:00', "120'", 'CIP', 'CIP FC'), P('09:00', '09:30', "30'", 'FM', 'Macet'), P('10:00', '10:40', "40'", 'BM', 'Motor')]);
   assert.equal(st.planned, 120); assert.equal(st.unplanned, 70); assert.equal(st.eff, 360);
