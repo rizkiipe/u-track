@@ -536,6 +536,12 @@ Temuan dari pengecekan kode 1.6.2
 - perbaikan error untuk dashboard klik di no mesin dan SKU tidak sesuai
 - penambahan link dashboard di menu sterilizer dan proses
 
+## Perubahan 2.3.7
+- perubahan CIP yg memuat deskripsi weekly kini planned downtime dengan maksimal waktu cip 300 menit + weekly nya 480 menit
+
+## Perubahan 2.3.8
+- penambahan generate gambar pada efisiensi mesin sesuai dengan tema yg dipakai
+
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
