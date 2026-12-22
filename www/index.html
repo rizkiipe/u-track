@@ -10658,7 +10658,7 @@ async function effBuildImage(){
 const css = getComputedStyle(document.body);
 const rgb = (name, fb) => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = fb; c.fillStyle = css.getPropertyValue(name).trim() || fb;
 const v = c.fillStyle; if(v[0] === '#') return [1, 3, 5].map(k => parseInt(v.slice(k, k + 2), 16)); return v.match(/[\d.]+/g).slice(0, 3).map(Number); };
-const col_ = a => `rgb(${a.join(',')})`, mix = (a, b, t) => a.map((v, k) => Math.round(v * t + b[k] * (1 - t)));
+const col_ = a => '#' + a.map(v => Math.round(v).toString(16).padStart(2, '0')).join(''), mix = (a, b, t) => a.map((v, k) => Math.round(v * t + b[k] * (1 - t)));
 const bgC = rgb('--bg', '#0A0E17'), txC = rgb('--text', '#E8EEFF'), light = bgC[0] * .299 + bgC[1] * .587 + bgC[2] * .114 > 140;
 const TH = { bg: col_(bgC), text: col_(txC), muted: col_(mix(txC, bgC, .65)), faint: col_(mix(txC, bgC, .5)), panel: col_(rgb('--panel', '#131B2E')),
 line: col_(rgb('--line', '#2B3856')), track: col_(mix(txC, bgC, .14)), accent: col_(rgb('--cyan', '#33D8C9')),
