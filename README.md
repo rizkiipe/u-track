@@ -542,10 +542,11 @@ Temuan dari pengecekan kode 1.6.2
 ## Perubahan 2.3.8
 - penambahan generate gambar pada efisiensi mesin sesuai dengan tema yg dipakai
 
-## Perubahan 2.4.0
+## Perubahan 2.4.1
 - penambahan submenu kapasitas dan prediksi di submenu planning utk hitung prediksi planning weekly tercapai/tidak
 - split planning dgn mesin yg sudah beres planning.an agar tercapai planning nya
 - CIP realtime dan ada estimasi CIP di waktu berikutnya dgn rule CIP tiap mesin nya
+- Penentuan waktu CIP ditentukan dari waktu awal jalan + durasi dari tiap mesin nya. 
 
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
