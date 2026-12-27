@@ -542,7 +542,7 @@ Temuan dari pengecekan kode 1.6.2
 ## Perubahan 2.3.8
 - penambahan generate gambar pada efisiensi mesin sesuai dengan tema yg dipakai
 
-## Perubahan 2.4.12
+## Perubahan 2.4.13
 - penambahan submenu kapasitas dan prediksi di submenu planning utk hitung prediksi planning weekly tercapai/tidak
 - split planning dgn mesin yg sudah beres planning.an agar tercapai planning nya
 - CIP realtime dan ada estimasi CIP di waktu berikutnya dgn rule CIP tiap mesin nya
@@ -554,6 +554,7 @@ Temuan dari pengecekan kode 1.6.2
 - Perbaikan cut off hingga minggu jam 00.00
 - Dashboard upgrade utk sentuh kode box jd bisa edit
 - Dashboard upgrade utk sentuh SKU jd dropdown SKU line terkait
+- Windows sekarang mode glass mengikuti opacity universal
 
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
