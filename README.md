@@ -542,7 +542,7 @@ Temuan dari pengecekan kode 1.6.2
 ## Perubahan 2.3.8
 - penambahan generate gambar pada efisiensi mesin sesuai dengan tema yg dipakai
 
-## Perubahan 2.4.17
+## Perubahan 2.4.18
 - penambahan submenu kapasitas dan prediksi di submenu planning utk hitung prediksi planning weekly tercapai/tidak
 - split planning dgn mesin yg sudah beres planning.an agar tercapai planning nya
 - CIP realtime dan ada estimasi CIP di waktu berikutnya dgn rule CIP tiap mesin nya
@@ -559,6 +559,7 @@ Temuan dari pengecekan kode 1.6.2
 - Penambahan ringkasan kejadian downtime di dashboard klik downtime
 - Perbaiki perhitungan CIP utk awal jalan di hari minggu
 - Perbaikan waktu CIP
+- Penambahan history notifikasi yg bisa memuat sampai 100 notif
 
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
