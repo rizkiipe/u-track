@@ -562,6 +562,9 @@ Temuan dari pengecekan kode 1.6.2
 - Penambahan history notifikasi yg bisa memuat sampai 100 notif
 - Screen freeze pd saat start stop di kapasitas
 
+## Perubahan 2.5.1
+- Penambahan warna di mode gelap dan terang
+- Penambahan pilihan font dan size dari aplikasi
 ## Keamanan (1.4.3)
 Kode aplikasi dan situs bersifat publik, jadi tidak ada rahasia yang boleh tertulis di dalamnya.
 - **Password riwayat** tidak lagi tertulis; hanya hash. Password lama tetap berlaku. Ganti lewat `tools/buat-hash.html` (bagian bawah).
